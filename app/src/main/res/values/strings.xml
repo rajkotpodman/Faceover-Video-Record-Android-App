@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Continuous Video Recorder</string>
+    <string name="status_checking_permissions">Checking permissions…</string>
+    <string name="status_permissions_required">Camera, audio, and notification permissions are required for continuous recording.</string>
+    <string name="status_initializing_camera">Initializing camera…</string>
+    <string name="status_recording_active">● Recording Active (Segment #%1$d)</string>
+    <string name="status_recording_stopped">Recording Stopped</string>
+    <string name="status_recording_error">Recording Error: %1$s</string>
+    <string name="segment_timer_default">Segment Timer: 00:00 / 05:00</string>
+    <string name="segment_timer_format">Segment Timer: %1$s / 05:00</string>
+    <string name="grant_permissions">Grant Permissions</string>
+
+    <!-- Foreground Service & Notification strings -->
+    <string name="notification_channel_name">Continuous Recording</string>
+    <string name="notification_channel_description">Displays active video recording status and segment timer.</string>
+    <string name="notification_title_initializing">Starting Continuous Recording…</string>
+    <string name="notification_text_initializing">Preparing camera and storage</string>
+    <string name="notification_title_recording">Recording Active • Segment #%1$d</string>
+    <string name="notification_text_elapsed">Elapsed: %1$s / %2$s</string>
+    <string name="notification_title_error">Recording Stopped (Error)</string>
+    <string name="action_stop_recording">Stop Recording</string>
+    <string name="action_start_recording">Start Recording</string>
+    <string name="error_storage_low">Low storage (%1$d MB free). Recording stopped safely.</string>
+</resources>
