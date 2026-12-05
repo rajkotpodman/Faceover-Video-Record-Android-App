@@ -1,11 +1,18 @@
 # Continuous Video Recorder (Android / Kotlin / CameraX)
 
-An Android project skeleton built with **Kotlin** and **CameraX** designed for continuous video recording that:
+An Android application built with **Kotlin** and **CameraX** for continuous video recording that:
 - **Auto-starts recording on app launch**
 - **Continues recording when the screen locks or turns off** via an Android Foreground `LifecycleService`
-- **Splits and saves video files every 5 minutes** to device storage
+- **Splits and saves video files every 5 minutes** to `Movies/ContinuousRecorder/`
 
-> **Note:** This repository currently contains the **project structure, Gradle configuration, `.gitignore`, and architectural stubs**. Full CameraX recording and rotation logic is marked with `TODO`s for the next implementation phase.
+## Documentation
+
+| Guide | Who It's For |
+|---|---|
+| [HOWTOUSE.md](HOWTOUSE.md) | **Everyone (non-technical step-by-step guide):** downloading the APK, installing, granting permissions, screen-off recording, finding saved videos, and battery tips. |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fixes for common issues (installation blocked, permissions, OEM battery killing, low storage, BlueStacks notes). |
+| [PRIVACY_POLICY.md](PRIVACY_POLICY.md) | Plain-language Privacy Policy (100% offline, no data collection or internet permission). |
+| [PLAY_STORE_GUIDE.md](PLAY_STORE_GUIDE.md) | Developer checklist for signing an `.aab`, Play Policy compliance, and publishing to Google Play. |
 
 ---
 
