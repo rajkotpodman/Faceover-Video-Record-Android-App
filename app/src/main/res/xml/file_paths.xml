@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path
+        name="movies_continuous_recorder"
+        path="Movies/ContinuousRecorder" />
+    <external-files-path
+        name="app_movies"
+        path="Movies" />
+</paths>

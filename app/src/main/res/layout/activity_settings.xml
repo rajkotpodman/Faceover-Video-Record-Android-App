@@ -1,0 +1,550 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/surface_obsidian"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/surface_elevated"
+        app:navigationIcon="@android:drawable/ic_menu_revert"
+        app:navigationIconTint="@color/text_primary"
+        app:title="@string/settings_title"
+        app:titleTextAppearance="@style/TextAppearance.Recorder.TitleLarge"
+        app:titleTextColor="@color/text_primary" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/stroke_hairline"
+        android:background="@color/surface_border" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/space_lg">
+
+            <!-- CARD 1: CAMERA & FRAMING -->
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Recorder.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_md">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_camera_framing"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleLarge" />
+
+                    <TextView
+                        android:id="@+id/cameraSectionPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_sky" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_camera_mode"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <RadioGroup
+                        android:id="@+id/radioGroupCameraMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs">
+
+                        <RadioButton
+                            android:id="@+id/radioCamBack"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/camera_mode_back"
+                            android:textColor="@color/text_primary" />
+
+                        <RadioButton
+                            android:id="@+id/radioCamFront"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/camera_mode_front"
+                            android:textColor="@color/text_primary" />
+
+                        <RadioButton
+                            android:id="@+id/radioCamDualFrontSmall"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/camera_mode_dual_front_small"
+                            android:textColor="@color/text_primary" />
+
+                        <RadioButton
+                            android:id="@+id/radioCamDualBackSmall"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/camera_mode_dual_back_small"
+                            android:textColor="@color/text_primary" />
+
+                        <RadioButton
+                            android:id="@+id/radioCamDualHalf"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/camera_mode_dual_half"
+                            android:textColor="@color/text_primary" />
+                    </RadioGroup>
+
+                    <TextView
+                        android:id="@+id/dualCameraCapabilityNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+
+                    <!-- Two-Finger Max Zoom Info + Reset -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/setting_zoom_info_title"
+                                android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                            <TextView
+                                android:id="@+id/zoomInfoText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:text="@string/setting_zoom_info_default"
+                                android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/resetZoomButton"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_sm"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/action_reset_zoom_1x"
+                            android:textColor="@color/accent_sky"
+                            app:strokeColor="@color/surface_border" />
+                    </LinearLayout>
+
+                    <!-- Torch / Flash -->
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchTorch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/setting_torch"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <TextView
+                        android:id="@+id/torchHelperText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_torch_helper"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- CARD 2: VIDEO & ENCODING -->
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Recorder.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_md">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_video_encoding"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleLarge" />
+
+                    <TextView
+                        android:id="@+id/videoSectionPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_sky" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_video_quality"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupQuality"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        app:chipSpacingHorizontal="@dimen/space_sm"
+                        app:chipSpacingVertical="@dimen/space_sm"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipQuality240"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quality_240p" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipQuality360"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quality_360p" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipQuality480"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quality_480p" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipQuality720"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quality_720p" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipQuality1080"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quality_1080p" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:id="@+id/qualityCapabilityNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_fps"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupFps"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        app:chipSpacingHorizontal="@dimen/space_sm"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFps24"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fps_24" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFps30"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fps_30" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFps60"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fps_60" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_codec"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <RadioGroup
+                        android:id="@+id/radioGroupCodec"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs">
+
+                        <RadioButton
+                            android:id="@+id/radioCodecHevc"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/codec_hevc"
+                            android:textColor="@color/text_primary" />
+
+                        <RadioButton
+                            android:id="@+id/radioCodecH264"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/codec_h264"
+                            android:textColor="@color/text_primary" />
+                    </RadioGroup>
+
+                    <TextView
+                        android:id="@+id/codecCapabilityNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- CARD 3: RECORDING & STORAGE -->
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Recorder.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_lg">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_recording_storage"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleLarge" />
+
+                    <TextView
+                        android:id="@+id/recordingSectionPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_sky" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_segment_interval"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupInterval"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        app:chipSpacingHorizontal="@dimen/space_sm"
+                        app:chipSpacingVertical="@dimen/space_sm"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipInterval1m"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_1m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipInterval5m"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_5m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipInterval10m"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_10m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipInterval15m"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_15m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipInterval30m"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_30m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipIntervalUnlimited"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/interval_unlimited" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_audio_source"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupAudio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        app:chipSpacingHorizontal="@dimen/space_sm"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipAudioOff"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/audio_off" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipAudioMic"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/audio_mic" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipAudioDevice"
+                            style="@style/Widget.Recorder.ChoiceChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/audio_device" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        android:text="@string/setting_device_audio_note"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchKeepOnScreenLock"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/setting_keep_on_screen_lock"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/space_lg"
+                        android:text="@string/setting_keep_on_screen_lock_helper"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchLowStorageAlarm"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/setting_low_storage_alarm"
+                        android:textAppearance="@style/TextAppearance.Recorder.TitleMedium" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:text="@string/setting_low_storage_alarm_helper"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium" />
+
+                    <Button
+                        android:id="@+id/stopAlarmButton"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/action_dismiss_alarm"
+                        android:textColor="@color/accent_warning_amber"
+                        app:strokeColor="@color/accent_warning_amber" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Sticky Bottom Apply Bar (never obscured by navigation bar or IME) -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/stroke_hairline"
+        android:background="@color/surface_border" />
+
+    <LinearLayout
+        android:id="@+id/bottomApplyBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface_elevated"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:paddingVertical="@dimen/space_md">
+
+        <Button
+            android:id="@+id/applyAndCloseButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:backgroundTint="@color/accent_sky"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/setting_apply_and_close"
+            android:textColor="@color/on_accent_dark" />
+    </LinearLayout>
+</LinearLayout>

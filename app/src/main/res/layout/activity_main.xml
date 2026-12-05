@@ -1,47 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black"
+    android:animateLayoutChanges="true"
+    android:background="@color/surface_obsidian"
     tools:context=".ui.MainActivity">
 
-    <!-- Full-screen CameraX Preview (surface attached to RecordingService while Activity is visible) -->
+    <!-- 2. CENTER VIEWFINDER HERO (Full-Bleed Preview) -->
     <androidx.camera.view.PreviewView
         android:id="@+id/previewView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Top status overlay: recording state + 5-minute segment timer -->
+    <!-- 1. TOP STATUS BAR + FALLBACK BANNER -->
     <LinearLayout
-        android:id="@+id/statusOverlay"
+        android:id="@+id/topStatusContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#88000000"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="40dp"
-        android:paddingBottom="16dp">
+        android:layout_marginHorizontal="@dimen/space_md"
+        android:layout_marginTop="@dimen/space_md"
+        android:animateLayoutChanges="true"
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/statusText"
+        <LinearLayout
+            android:id="@+id/statusOverlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/status_checking_permissions"
-            android:textColor="@android:color/white"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_panel_elevated"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/space_lg"
+            android:paddingVertical="@dimen/space_md">
 
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <!-- Live REC Indicator + Tabular Segment Timer -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/liveRecordingDot"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginEnd="@dimen/space_sm"
+                        android:background="@drawable/bg_recording_dot"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/recBadgeText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_sm"
+                        android:text="@string/rec_badge"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_recording_red"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/segmentTimerText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/segment_timer_default"
+                        android:textAppearance="@style/TextAppearance.Recorder.NumericTabular"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <!-- Active Mode / Quality / FPS / Codec Pill -->
+                <TextView
+                    android:id="@+id/activeConfigText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_pill_overlay"
+                    android:paddingHorizontal="@dimen/space_md"
+                    android:paddingVertical="@dimen/space_xs"
+                    android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                    android:textColor="@color/accent_sky"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/filesButton"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/recorded_files_title"
+                android:src="@android:drawable/ic_menu_gallery"
+                android:tint="@color/text_primary" />
+
+            <ImageButton
+                android:id="@+id/settingsButton"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/settings_title"
+                android:src="@android:drawable/ic_menu_preferences"
+                android:tint="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Non-Intrusive Fallback Banner -->
         <TextView
-            android:id="@+id/segmentTimerText"
+            android:id="@+id/statusNoticeText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="@string/segment_timer_default"
-            android:textColor="#E0E0E0"
-            android:textSize="14sp" />
+            android:layout_marginTop="@dimen/space_sm"
+            android:background="@drawable/bg_pill_overlay"
+            android:paddingHorizontal="@dimen/space_lg"
+            android:paddingVertical="@dimen/space_sm"
+            android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+            android:textColor="@color/accent_warning_amber"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Shown only if the user denies required permissions -->
@@ -50,32 +130,151 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:minHeight="@dimen/min_touch_target"
         android:text="@string/grant_permissions"
         android:visibility="gone" />
 
-    <!-- Bottom control bar to stop or restart recording cleanly from the UI -->
+    <!-- 3. BOTTOM CONTROL DOCK (Floating Zoom Chip + Elevated Glass Dock) -->
     <LinearLayout
+        android:id="@+id/bottomDockContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
+        android:layout_marginHorizontal="@dimen/space_md"
+        android:layout_marginBottom="@dimen/space_lg"
+        android:animateLayoutChanges="true"
         android:gravity="center"
-        android:paddingBottom="32dp">
+        android:orientation="vertical">
 
+        <!-- Floating Zoom Chip -->
         <Button
-            android:id="@+id/stopRecordingButton"
+            android:id="@+id/zoomBadgeButton"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:backgroundTint="#D32F2F"
-            android:text="@string/action_stop_recording"
-            android:textColor="@android:color/white"
+            android:layout_marginBottom="@dimen/space_md"
+            android:background="@drawable/bg_pill_overlay"
+            android:minWidth="@dimen/min_touch_target"
+            android:minHeight="@dimen/min_touch_target"
+            android:paddingHorizontal="@dimen/space_lg"
+            android:text="@string/zoom_badge_default"
+            android:textAppearance="@style/TextAppearance.Recorder.NumericTabular"
+            android:textColor="@color/text_primary"
             android:visibility="gone" />
 
-        <Button
-            android:id="@+id/restartRecordingButton"
-            android:layout_width="wrap_content"
+        <!-- Dark Elevated Control Dock -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/action_start_recording"
-            android:visibility="gone" />
+            android:background="@drawable/bg_panel_elevated"
+            android:orientation="vertical"
+            android:padding="@dimen/space_lg">
+
+            <!-- Quick Toggle Chips (Camera Mode, Torch/Flash, Audio) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCameraMode"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:layout_weight="1"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/chip_camera_back"
+                    android:textAlignment="center"
+                    android:textColor="@color/text_primary"
+                    app:chipBackgroundColor="@color/surface_elevated"
+                    app:chipCornerRadius="@dimen/radius_card"
+                    app:chipStrokeColor="@color/surface_border"
+                    app:chipStrokeWidth="@dimen/stroke_hairline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipTorch"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:layout_weight="1"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/chip_torch_off"
+                    android:textAlignment="center"
+                    android:textColor="@color/text_primary"
+                    app:chipBackgroundColor="@color/surface_elevated"
+                    app:chipCornerRadius="@dimen/radius_card"
+                    app:chipStrokeColor="@color/surface_border"
+                    app:chipStrokeWidth="@dimen/stroke_hairline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipAudio"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/chip_audio_mic"
+                    android:textAlignment="center"
+                    android:textColor="@color/text_primary"
+                    app:chipBackgroundColor="@color/surface_elevated"
+                    app:chipCornerRadius="@dimen/radius_card"
+                    app:chipStrokeColor="@color/surface_border"
+                    app:chipStrokeWidth="@dimen/stroke_hairline" />
+            </LinearLayout>
+
+            <!-- Primary Stop / Start / Stop Alarm Actions -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_md"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/stopRecordingButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/accent_recording_red"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_stop_recording"
+                    android:textColor="@color/text_primary"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/restartRecordingButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/accent_emerald"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_start_recording"
+                    android:textColor="@color/on_accent_dark"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/dismissAlarmButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_md"
+                    android:backgroundTint="@color/accent_warning_amber"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_dismiss_alarm"
+                    android:textColor="@color/on_accent_dark"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Save Path / Low-Storage Status Footer -->
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:gravity="center"
+                android:text="@string/status_checking_permissions"
+                android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>

@@ -1,8 +1,6 @@
-# How to Use Continuous Video Recorder — Complete Beginner's Guide
+# How to Use Off-Lock-Screen Continuous Video Recorder — Complete Beginner's Guide
 
-Welcome! This guide is written for **everyone**—you do **not** need any technical or programming knowledge to install and use this app on your Android phone.
-
-Follow each step slowly from top to bottom.
+Welcome! This guide is written in **plain, simple English** for everyone—you do **not** need any technical or programming knowledge to install and use this app on your Android phone.
 
 ---
 
@@ -12,224 +10,181 @@ Follow each step slowly from top to bottom.
 3. [Step 1: Download the App (APK File) to Your Phone](#3-step-1-download-the-app-apk-file-to-your-phone)
 4. [Step 2: Install the App on Your Android Phone](#4-step-2-install-the-app-on-your-android-phone)
 5. [Step 3: Open the App & Allow Permissions](#5-step-3-open-the-app--allow-permissions)
-6. [Step 4: Understand the Screen (What You Will See)](#6-step-4-understand-the-screen-what-you-will-see)
-7. [Step 5: Recording With the Screen Locked or Turned Off](#7-step-5-recording-with-the-screen-locked-or-turned-off)
-8. [Step 6: How 5-Minute Video Splitting Works](#8-step-6-how-5-minute-video-splitting-works)
-9. [Step 7: How to Stop and Restart Recording](#9-step-7-how-to-stop-and-restart-recording)
-10. [Step 8: Where to Find and Watch Your Saved Videos](#10-step-8-where-to-find-and-watch-your-saved-videos)
-11. [Step 9: Important Battery Settings (So Your Phone Doesn't Stop Recording)](#11-step-9-important-battery-settings-so-your-phone-doesnt-stop-recording)
-12. [Step 10: Storage Space & Safety](#12-step-10-storage-space--safety)
-13. [Frequently Asked Questions (FAQ)](#13-frequently-asked-questions-faq)
+6. [Step 4: Understand the Main Camera Screen](#6-step-4-understand-the-main-camera-screen)
+7. [Step 5: Quick Controls (Camera, Flash, Audio & Pinch-to-Zoom)](#7-step-5-quick-controls-camera-flash-audio--pinch-to-zoom)
+8. [Step 6: Recording With the Screen Locked or Turned Off](#8-step-6-recording-with-the-screen-locked-or-turned-off)
+9. [Step 7: Using the Settings Screen](#9-step-7-using-the-settings-screen)
+10. [Step 8: Watching, Sharing & Deleting Saved Videos (Recorded Files)](#10-step-8-watching-sharing--deleting-saved-videos-recorded-files)
+11. [Step 9: How to Stop and Restart Recording](#11-step-9-how-to-stop-and-restart-recording)
+12. [Step 10: Important Battery Settings](#12-step-10-important-battery-settings)
+13. [Step 11: Low-Storage Loud Alarm & Safety](#13-step-11-low-storage-loud-alarm--safety)
+14. [Frequently Asked Questions (FAQ)](#14-frequently-asked-questions-faq)
 
 ---
 
 ## 1. What Does This App Do?
 
-**Continuous Video Recorder** turns your Android phone into a hands-free, continuous video recorder:
-- **Starts automatically:** As soon as you open the app, it starts recording right away—you do not even have to press a record button.
-- **Keeps recording when the screen is off:** You can press the power button to lock your phone screen or switch to another app, and recording continues safely in the background.
-- **Saves videos every 5 minutes:** Instead of creating one giant video file that could get corrupted if your battery dies, the app automatically saves a finished video every **5 minutes** and immediately starts the next 5-minute video.
-- **Shows a clear status notification:** While recording, you will always see a small notification in your phone's top status bar so you know it is running and can stop it anytime with one tap.
+**Continuous Video Recorder** turns your Android phone into a reliable, hands-free video recorder:
+- **Starts automatically:** As soon as you open the app, it starts recording right away—no manual button tap needed.
+- **Keeps recording when the screen is off:** You can lock your phone screen or switch to another app, and recording continues safely in the background.
+- **Splits videos automatically:** By default, it saves a finished `.mp4` file every **5 minutes** (and you can change this to **1, 5, 10, 15, 30 minutes, or Unlimited** in Settings).
+- **Works with Back, Front, or Dual Camera** (on supported phones), supports **Pinch-to-Zoom**, **Flash/Torch**, **Mic or Device Sound**, and has a built-in **Recorded Files** library to play, share, or delete your videos.
 
 ---
 
 ## 2. Before You Start (What You Need)
 
-- An **Android phone or tablet** running **Android 8.0 or newer** (almost all phones made in the last 7–8 years qualify).
-- At least **1–2 GB of free storage space** (5 minutes of HD/Full-HD video takes roughly 300–600 MB depending on your phone).
-- A charged battery (or a power bank/charger if you plan to record for several hours).
+- An **Android phone or tablet** running **Android 8.0 or newer**.
+- At least **1–2 GB of free storage space** (5 minutes of 1080p video takes roughly 300–600 MB).
+- A charged battery (or a power bank/charger for long multi-hour recordings).
 
 ---
 
 ## 3. Step 1: Download the App (APK File) to Your Phone
 
-Because this app is shared directly on GitHub (not on the Google Play Store yet), you install it using an `.apk` file:
-
-1. On your Android phone, open your web browser (such as **Chrome**).
-2. Go to the Releases page of this project:
-   - `https://github.com/rajkotpodman/spy-camera/releases`
-3. Under the latest release (for example, **v1.0.0 - Initial Release**), look for **Assets**.
-4. Tap **`spy-camera-v1.0.0-debug.apk`** to download it.
-5. Wait until your browser finishes downloading the file (you will see a "Download complete" notification).
+1. On your Android phone, open **Chrome** (or any web browser).
+2. Go to the Releases page:
+   - `https://github.com/rajkotpodman/off-lock-screen-video-recording/releases`
+3. Under the latest release (for example, **v2.0.0**), tap **Assets**.
+4. Tap **`off-lock-screen-recorder-v2.0.0-debug.apk`** to download the installable file.
+5. Wait until your browser finishes downloading.
 
 ---
 
 ## 4. Step 2: Install the App on Your Android Phone
 
-Android protects your phone by asking permission before installing apps downloaded from a web browser. This is normal.
-
-1. Tap the **"Download complete"** notification (or open your phone's **Files / My Files** app and go to the **Downloads** folder, then tap `spy-camera-v1.0.0-debug.apk`).
-2. If you see a popup saying **"For your security, your phone currently isn't allowed to install unknown apps from this source"**:
-   - Tap **Settings** on that popup.
-   - Turn ON **Allow from this source**.
-   - Press the **Back** button once.
+1. Tap the **"Download complete"** notification (or open **Files / My Files > Downloads** and tap the `.apk` file).
+2. If Android asks **"Allow installing unknown apps from this source?"**:
+   - Tap **Settings**, turn ON **Allow from this source**, and press **Back** once.
 3. Tap **Install**.
-4. Wait a few seconds until you see **"App installed"**.
-5. Tap **Open** (or find **Continuous Video Recorder** on your home screen / app drawer).
-
-> **Note about Google Play Protect:** If Play Protect asks whether you want to scan or install an unrecognized app, tap **More details > Install anyway** (this happens for any app not downloaded from the Play Store).
+4. If Google Play Protect asks about scanning, tap **More details > Install anyway**.
+5. Once installed, tap **Open**.
 
 ---
 
 ## 5. Step 3: Open the App & Allow Permissions
 
-The very first time you open **Continuous Video Recorder**, Android will ask you for permissions. The app **cannot** record without these permissions.
+The first time you open the app, tap **Allow** / **While using the app** for each popup:
+1. **Camera** → Tap **While using the app**
+2. **Microphone** → Tap **While using the app**
+3. **Notifications** *(Android 13–15)* → Tap **Allow** (needed so Android can show the ongoing recording notification)
+4. **Storage** *(Android 8–9 only)* → Tap **Allow**
 
-Please tap **Allow** / **While using the app** for each popup:
-
-1. **Camera permission** (*"Allow Continuous Video Recorder to take pictures and record video?"*)
-   - Tap **While using the app**.
-2. **Microphone / Audio permission** (*"Allow Continuous Video Recorder to record audio?"*)
-   - Tap **While using the app**.
-3. **Notifications permission** *(On Android 13, 14, and 15)* (*"Allow Continuous Video Recorder to send you notifications?"*)
-   - Tap **Allow**.
-   - *Why this is needed:* Android requires apps that record in the background to display an ongoing status notification.
-4. **Storage permission** *(Only on older Android 8 or Android 9 phones)*
-   - Tap **Allow** so the app can save videos to your `Movies` folder.
-
-### What if I accidentally tapped "Don't allow"?
-- You will see a message on screen saying permissions are required and a **"Grant Permissions"** button in the middle.
-- Tap **Grant Permissions** and select **Allow** / **While using the app**.
-- If the popup no longer appears (because you denied it twice), open your phone's **Settings > Apps > Continuous Video Recorder > Permissions**, enable **Camera**, **Microphone**, and **Notifications**, then reopen the app.
+If you ever tap **Don't allow** by mistake, tap the **Grant Permissions** button in the middle of the screen (or enable them in phone **Settings > Apps > Continuous Video Recorder > Permissions**).
 
 ---
 
-## 6. Step 4: Understand the Screen (What You Will See)
+## 6. Step 4: Understand the Main Camera Screen
 
-As soon as all permissions are granted, the app starts automatically:
+The main screen has three simple zones:
 
-1. **Camera Preview (Full Screen):** You will see what your back camera is currently looking at.
-2. **Top Status Bar (Dark Overlay):**
-   - **Line 1 — Recording Status:**
-     - `Initializing camera…` (for 1–2 seconds while starting up)
-     - `● Recording Active (Segment #1)` (recording has started!)
-   - **Line 2 — Segment Timer:**
-     - `Segment Timer: 00:00 / 05:00`
-     - Counts up every second (`00:01`, `00:02`, … up to `05:00`).
-3. **Bottom Button:**
-   - A red **"Stop Recording"** button. You do **not** need to touch anything to start—only use this button when you want to stop.
+1. **Top Status Bar:**
+   - **Red pulsing dot + `REC` + Timer:** Shows your live recording time (for example, `01:24 / 05:00`).
+   - **Active Quality Pill:** Shows what is actually running right now (for example, `Back · 1920x1080 · 30fps · H.264`).
+   - **Gallery Icon (top right):** Opens your **Recorded Files** library.
+   - **Gear Icon (top right):** Opens **Settings**.
+   - *(If your phone doesn't support a Dual mode or 60fps/HEVC, a small yellow notice appears for 4–5 seconds explaining the safe fallback—you can also tap it to dismiss.)*
 
----
+2. **Center Viewfinder:**
+   - Shows the live camera image.
+   - Above the bottom dock, a floating **Zoom chip** (`1.0x`) appears when zoom is supported.
 
-## 7. Step 5: Recording With the Screen Locked or Turned Off
-
-You do **not** have to leave your phone screen lit up:
-
-1. Confirm the top text says **`● Recording Active (Segment #1)`**.
-2. You can now:
-   - Press your phone's **Power button** to turn the screen off / lock the phone, **OR**
-   - Press the **Home button** to use other apps.
-3. **How to check if it is still recording while locked:**
-   - Tap the screen or press the Power button once to light up the lock screen (you don't even need to unlock it), or swipe down from the top of the screen.
-   - You will see a persistent notification:
-     - **Title:** `Recording Active • Segment #1`
-     - **Text:** `Elapsed: 01:42 / 05:00` (continuously updating!)
-4. When you unlock your phone and reopen **Continuous Video Recorder**, the camera preview reappears and the timer stays in sync with the ongoing recording.
-
-> **Important Note for Android 14 & Android 15 Users:** If you lock the screen on Android 14/15, your phone may restrict microphone audio in the background unless `camera|microphone` foreground service type is enabled, while video continues. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for details.
+3. **Bottom Control Dock:**
+   - **3 Quick Chips:** `Cam` (Back/Front/Dual), `Flash` (On/Off), and `Audio` (Mic/Off/Device).
+   - **Red `Stop Recording` button** (changes to green **`Start Recording`** when stopped).
+   - **Status line at the bottom:** Shows which part is recording and where it saves (`Part #1 · Saving to Movies/ContinuousRecorder/`).
 
 ---
 
-## 8. Step 6: How 5-Minute Video Splitting Works
+## 7. Step 5: Quick Controls (Camera, Flash, Audio & Pinch-to-Zoom)
 
-To keep your recordings safe and easy to manage:
-
-1. Every video segment records for **5 minutes (`05:00`)**.
-2. When the timer reaches `05:00`:
-   - The app cleanly finishes and saves **Segment #1** to your phone's storage.
-   - Within a fraction of a second, it automatically begins **Segment #2**.
-   - The screen and notification update to `Segment #2` and the timer resets to `00:00 / 05:00`.
-3. This repeats continuously (`Segment #1`, `Segment #2`, `Segment #3`, …) until **you stop it** or your phone runs low on storage.
-
-### Why is 5-minute splitting better?
-- If your phone battery runs out after 43 minutes, you still keep **8 complete 5-minute videos** safely saved on your phone instead of losing one huge 43-minute file.
-- Shorter 5-minute files are also much easier to play, share, or copy to a computer.
+- **Pinch-to-Zoom:** Place two fingers on the camera preview and spread them apart to zoom in (up to your camera's maximum zoom) or pinch together to zoom out.
+- **Reset Zoom to 1x:** When zoomed in, the floating pill reads `2.4x · Tap to 1x`—tap it once to snap back to `1.0x`.
+- **Switch Camera (`Cam` chip):** Tap to cycle between **Back**, **Front**, and **Dual** camera.
+- **Toggle Flash/Torch (`Flash` chip):** Tap to turn the rear LED light On or Off immediately without stopping recording. *(Automatically disabled when Front Camera is active.)*
+- **Switch Audio (`Audio` chip):** Tap to cycle between **Mic**, **Off** (silent), and **Device** (internal phone audio on Android 10+; Android will ask for screen-capture consent when Device is chosen).
 
 ---
 
-## 9. Step 7: How to Stop and Restart Recording
+## 8. Step 6: Recording With the Screen Locked or Turned Off
 
-You have **two easy ways** to stop recording:
-
-### Method A: From Inside the App
-1. Open **Continuous Video Recorder**.
-2. Tap the red **"Stop Recording"** button at the bottom of the screen.
-3. The current video finishes saving immediately, the notification disappears, and the status changes to **`Recording Stopped`**.
-
-### Method B: Directly From the Notification (Fastest!)
-1. Swipe down from the top of your phone screen to open notifications.
-2. Find the **Continuous Video Recorder** notification.
-3. Tap **"Stop Recording"** directly on the notification.
-4. Recording stops and saves the current video right away—even without opening the app.
-
-### How to Start Recording Again
-- If you stopped recording and want to start again:
-  - Tap the **"Start Recording"** button on the screen, **OR**
-  - Close and reopen the app.
+1. Confirm the red dot and **`REC`** are active at the top.
+2. Press your phone's **Power button** to lock/turn off the screen, or press **Home** to use other apps.
+3. Recording continues in the background! On the lock screen or notification shade, you will see:
+   - `Recording Active • Segment #1`
+   - `Elapsed: 01:42 / 05:00 · Back · 1920x1080 · 30fps`
+4. When you unlock your phone and reopen the app, the live camera preview resumes automatically.
 
 ---
 
-## 10. Step 8: Where to Find and Watch Your Saved Videos
+## 9. Step 7: Using the Settings Screen
 
-All recorded videos are saved in your phone's standard **Movies** folder:
+Tap the **Gear icon** (top right) to open **Recording Settings**, organized into three cards:
 
-```text
-Internal Storage / Movies / ContinuousRecorder /
-```
+1. **Camera & Framing:**
+   - Choose **Back Camera**, **Front Camera**, **Dual: Front Small / Back Large**, **Dual: Back Small / Front Large**, or **Dual: Half-Half (Split)**.
+   - View your camera's maximum zoom and tap **Reset to 1.0x** if needed.
+   - Turn **Torch / Flash** On or Off (back camera only).
+2. **Video & Encoding:**
+   - **Resolution:** `240p`, `360p`, `480p`, `720p`, or `1080p`.
+   - **Frame Rate:** `24 fps`, `30 fps`, or `60 fps`.
+   - **Codec:** `H.265 (HEVC) Preferred · Fallback H.264` or `H.264 (AVC)`.
+3. **Recording & Storage:**
+   - **Segment Split Interval:** `1 min`, `5 min` (default), `10 min`, `15 min`, `30 min`, or `Unlimited`.
+   - **Audio Source:** `Off`, `Mic Sound`, or `Device Sound`.
+   - **Keep Recording on Screen Lock:** Turn ON (default) to record while locked, or OFF to stop automatically when you leave/lock the phone.
+   - **Low-Storage Continuous Loud Alarm:** Turn ON (default) to sound a loud alarm if free space drops below `50 MB`.
 
-### How to open them easily:
-1. **Using Your Gallery / Google Photos App:**
-   - Open **Photos** or **Gallery**.
-   - Go to **Library / Albums**.
-   - Look for an album named **`ContinuousRecorder`** (or **Movies**).
-   - Tap any video to play it!
-2. **Using Your Files / My Files App:**
-   - Open **Files** (or **My Files** on Samsung).
-   - Tap **Internal storage > Movies > ContinuousRecorder**.
-   - You will see files named like:
-     - `VID_20261205_104500_part1.mp4`
-     - `VID_20261205_105000_part2.mp4`
-     - `VID_20261205_105500_part3.mp4`
-   - The numbers in the filename tell you the exact **Date (`YYYYMMDD`)**, **Time (`HHMMSS`)**, and **Part number (`part1`, `part2`, …)**.
+Tap the blue **`Apply & Return`** button at the bottom (always visible above your navigation bar) to save and return to the live viewfinder.
 
 ---
 
-## 11. Step 9: Important Battery Settings (So Your Phone Doesn't Stop Recording)
+## 10. Step 8: Watching, Sharing & Deleting Saved Videos (Recorded Files)
 
-Some Android phone brands try to save battery by shutting down apps when the screen is off for a long time. If you want uninterrupted multi-hour recording, do this **one-time setting**:
+Tap the **Gallery icon** (top right of the main screen) to open **Recorded Files**:
+- **Summary Card at Top:** Shows total number of recordings and total storage used (in MB/GB).
+- **Each Video Card Shows:** Thumbnail preview, filename (`VID_YYYYMMDD_HHMMSS_part1.mp4`), date/time, duration, and file size.
+- **Quick Actions:**
+  - **Play:** Opens the video in your phone's video player.
+  - **Share:** Opens the Android Share sheet (WhatsApp, Drive, Email, etc.).
+  - **Delete:** Asks for confirmation first so you never delete a video by accident.
 
-1. Open your phone's **Settings**.
-2. Go to **Apps > Continuous Video Recorder > Battery** (or **App battery usage**).
-3. Select **Unrestricted** (or **Don't optimize** / **No restrictions**).
-
-### Brand-Specific Tips:
-- **Samsung:** Settings > Apps > Continuous Video Recorder > Battery > **Unrestricted**.
-- **Xiaomi / Redmi / POCO (MIUI / HyperOS):** Settings > Apps > Manage apps > Continuous Video Recorder > Battery saver > **No restrictions**. Also lock the app in the Recent Apps screen if needed.
-- **Oppo / Realme / OnePlus:** Settings > Apps > App management > Continuous Video Recorder > Battery usage > enable **Allow background activity**.
-
----
-
-## 12. Step 10: Storage Space & Safety
-
-- Before starting every new 5-minute segment, the app checks how much free space is left on your phone.
-- If free space drops below **50 MB**, the app **stops recording safely** and shows a notification (`Low storage. Recording stopped safely.`) so your phone does not freeze or corrupt your saved videos.
-- Remember to occasionally move old videos to a computer or delete ones you no longer need!
+All videos are also accessible in your phone's **Files** app under `Internal Storage / Movies / ContinuousRecorder/`.
 
 ---
 
-## 13. Frequently Asked Questions (FAQ)
+## 11. Step 9: How to Stop and Restart Recording
 
-**Q: Do I need internet / Wi-Fi / mobile data for this app to work?**
-- **No.** Everything is recorded and saved directly on your phone. No internet connection is needed.
+- **From inside the app:** Tap the red **`Stop Recording`** button.
+- **From anywhere (even the lock screen):** Swipe down the notification bar and tap **`Stop Recording`** on the notification.
+- **To start again:** Tap the green **`Start Recording`** button or reopen the app.
 
-**Q: Are my videos uploaded anywhere?**
-- **No.** Your videos stay 100% private on your phone inside `Movies/ContinuousRecorder/`.
+---
 
-**Q: Can I use other apps while recording?**
-- **Yes**, as long as the other app does not try to use the camera at the same time (for example, opening the built-in Camera app or taking a video call will conflict with the camera).
+## 12. Step 10: Important Battery Settings
 
-**Q: What happens if I close the app from the Recent Apps screen?**
-- Swiping the app away from Recent Apps may stop the background service on some phones. Instead, simply press the **Home** button or press the **Power** button to lock your screen.
+To prevent your phone from shutting down background recording during long sessions:
+- Open phone **Settings > Apps > Continuous Video Recorder > Battery** and select **Unrestricted** (or **No restrictions** on Xiaomi/Redmi, or **Allow background activity** on Oppo/Realme/OnePlus).
 
-**Q: How long is each saved video?**
-- Up to **5 minutes**. The last video before you tap **Stop Recording** will simply be however many seconds/minutes had elapsed since that segment started (for example, 1 minute 20 seconds).
+---
+
+## 13. Step 11: Low-Storage Loud Alarm & Safety
+
+- Every 10 seconds while recording (and before each new segment), the app checks your phone's free storage.
+- If free space drops below **50 MB**:
+  1. The app **stops and saves your current video cleanly** so nothing is corrupted.
+  2. If **Low-Storage Continuous Loud Alarm** is ON, a loud alarm rings and a **`Stop Alarm`** button appears on screen, in the notification, and in Settings.
+  3. Tap **`Stop Alarm`** to silence it, then free up space in **Recorded Files**.
+
+---
+
+## 14. Frequently Asked Questions (FAQ)
+
+**Q: Does this app need Wi-Fi or mobile data?**
+- **No.** Everything is 100% offline and saved locally on your phone.
+
+**Q: Can I use my phone normally while it records in the background?**
+- **Yes**, just don't open another app that uses the camera (like the stock Camera app or a video call) or swipe this app out of Recent Apps.
+
+**Q: What if Dual Camera mode isn't supported on my phone?**
+- The app automatically falls back to a single camera (Back or Front), shows a brief 4.5-second notice, and keeps recording smoothly without crashing.

@@ -6,14 +6,25 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import android.util.Range
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CompositionSettings
+import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
+import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.Quality
@@ -25,17 +36,29 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.example.continuousrecorder.R
+import com.example.continuousrecorder.audio.DeviceAudioCaptureManager
+import com.example.continuousrecorder.settings.AudioSourceOption
+import com.example.continuousrecorder.settings.CameraMode
+import com.example.continuousrecorder.settings.RecordingSettings
+import com.example.continuousrecorder.settings.SettingsRepository
+import com.example.continuousrecorder.settings.VideoCodecOption
+import com.example.continuousrecorder.settings.VideoQuality
 import com.example.continuousrecorder.storage.VideoSegmentManager
 import com.example.continuousrecorder.ui.MainActivity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
  * Foreground [LifecycleService] that owns CameraX [ProcessCameraProvider], [VideoCapture],
- * and [VideoSegmentManager] so continuous 5-minute segmented recording survives screen lock
- * and screen-off events.
+ * [VideoSegmentManager], and optional low-storage alarm playback.
+ *
+ * Applies selected resolution, FPS, and codec with automatic capability-based fallback
+ * and exposes the actual active configuration to the UI and logs.
  */
 class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
 
@@ -46,11 +69,26 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
             val partNumber: Int,
             val fileName: String,
             val elapsedSeconds: Long,
-            val totalSeconds: Long
+            val totalSeconds: Long?,
+            val cameraMode: CameraMode,
+            val isDualCameraActive: Boolean,
+            val activeConfigSummary: String,
+            val statusNotice: String? = null
         ) : RecordingUiState()
 
         data object Stopped : RecordingUiState()
-        data class Error(val message: String) : RecordingUiState()
+        data class Error(
+            val message: String,
+            val isAlarmPlaying: Boolean = false
+        ) : RecordingUiState()
+    }
+
+    data class ZoomUiState(
+        val currentRatio: Float = 1.0f,
+        val minRatio: Float = 1.0f,
+        val maxRatio: Float = 1.0f
+    ) {
+        val isSupported: Boolean get() = maxRatio > minRatio
     }
 
     inner class LocalBinder : Binder() {
@@ -62,21 +100,46 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     private val _uiState = MutableStateFlow<RecordingUiState>(RecordingUiState.Idle)
     val uiState: StateFlow<RecordingUiState> = _uiState.asStateFlow()
 
+    /** Single source of truth for whether CameraX Recording is actively running. */
+    private val _isRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    private val _zoomState = MutableStateFlow(ZoomUiState())
+    val zoomState: StateFlow<ZoomUiState> = _zoomState.asStateFlow()
+
     private lateinit var notificationManager: NotificationManager
     private lateinit var segmentManager: VideoSegmentManager
+    private lateinit var settingsRepository: SettingsRepository
+    private lateinit var deviceAudioCaptureManager: DeviceAudioCaptureManager
+
+    private var mediaProjectionResultCode: Int? = null
+    private var mediaProjectionData: Intent? = null
+    private var mediaProjectionDeclined: Boolean = false
 
     private var cameraProvider: ProcessCameraProvider? = null
-    private var previewUseCase: Preview? = null
-    private var pendingSurfaceProvider: Preview.SurfaceProvider? = null
+    private var primaryPreview: Preview? = null
+    private var primarySurfaceProvider: Preview.SurfaceProvider? = null
+    private var primaryCamera: Camera? = null
+
     private var wakeLock: PowerManager.WakeLock? = null
+    private var alarmPlayer: MediaPlayer? = null
 
     private var isCameraInitialized = false
     private var isForegroundActive = false
+    private var isDualCameraActive = false
+    private var userExplicitlyStopped = false
+    private var activeConfigSummary: String = ""
+    private var activeStatusNotice: String? = null
+    private var noticeDismissJob: Job? = null
+    private var currentSettings: RecordingSettings = RecordingSettings()
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(NotificationManager::class.java)
-        createNotificationChannel()
+        settingsRepository = SettingsRepository(applicationContext)
+        currentSettings = settingsRepository.current()
+        deviceAudioCaptureManager = DeviceAudioCaptureManager(applicationContext, lifecycleScope)
+        createNotificationChannels()
 
         segmentManager = VideoSegmentManager(
             context = applicationContext,
@@ -95,6 +158,9 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
 
         when (intent?.action) {
             ACTION_STOP_RECORDING -> stopRecordingAndService()
+            ACTION_DISMISS_ALARM -> dismissLowStorageAlarm()
+            ACTION_RESET_ZOOM -> resetZoom()
+            ACTION_APPLY_SETTINGS -> applyUpdatedSettings()
             ACTION_START_RECORDING, null -> startRecordingPipeline()
         }
 
@@ -102,22 +168,119 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     }
 
     /**
-     * Attaches or detaches the [MainActivity] PreviewView surface without unbinding
-     * [VideoCapture], allowing recording to continue seamlessly when the screen locks.
+     * Attaches or detaches the [Preview.SurfaceProvider] without unbinding [VideoCapture],
+     * so recording continues seamlessly when the screen locks.
      */
-    fun attachPreviewSurfaceProvider(surfaceProvider: Preview.SurfaceProvider?) {
-        pendingSurfaceProvider = surfaceProvider
-        previewUseCase?.surfaceProvider = surfaceProvider
+    fun attachPreviewSurfaceProvider(primary: Preview.SurfaceProvider?) {
+        primarySurfaceProvider = primary
+        primaryPreview?.surfaceProvider = primary
+    }
+
+    fun setZoomRatio(requestedRatio: Float) {
+        val state = _zoomState.value
+        val clamped = requestedRatio.coerceIn(state.minRatio, state.maxRatio)
+        primaryCamera?.cameraControl?.setZoomRatio(clamped)
+    }
+
+    fun resetZoom() {
+        val state = _zoomState.value
+        val target = 1.0f.coerceIn(state.minRatio, state.maxRatio)
+        primaryCamera?.cameraControl?.setZoomRatio(target)
+    }
+
+    /**
+     * Toggles the back camera torch live without interrupting the active recording segment.
+     */
+    fun setLiveTorchEnabled(enabled: Boolean) {
+        val settings = settingsRepository.current()
+        if (settings.cameraMode == CameraMode.FRONT) return
+        val cam = primaryCamera ?: return
+        if (cam.cameraInfo.lensFacing == CameraSelector.LENS_FACING_BACK &&
+            cam.cameraInfo.hasFlashUnit()
+        ) {
+            cam.cameraControl.enableTorch(enabled)
+        }
+    }
+
+    fun onMediaProjectionResult(resultCode: Int, data: Intent?) {
+        mediaProjectionResultCode = resultCode
+        mediaProjectionData = data
+        mediaProjectionDeclined = false
+        if (currentSettings.audioSource == AudioSourceOption.DEVICE && isCameraInitialized) {
+            startDeviceAudioIfConfigured(currentSettings)
+        }
+    }
+
+    fun onMediaProjectionDeclined() {
+        mediaProjectionResultCode = null
+        mediaProjectionData = null
+        mediaProjectionDeclined = true
+        setTransientStatusNotice(getString(R.string.notice_device_audio_declined))
+    }
+
+    fun clearStatusNotice() {
+        noticeDismissJob?.cancel()
+        noticeDismissJob = null
+        activeStatusNotice = null
+        val current = _uiState.value
+        if (current is RecordingUiState.Recording && current.statusNotice != null) {
+            _uiState.value = current.copy(statusNotice = null)
+        }
+    }
+
+    private fun setTransientStatusNotice(notice: String?) {
+        noticeDismissJob?.cancel()
+        noticeDismissJob = null
+        activeStatusNotice = notice
+
+        val current = _uiState.value
+        if (current is RecordingUiState.Recording) {
+            _uiState.value = current.copy(statusNotice = notice)
+        }
+
+        if (!notice.isNullOrBlank()) {
+            noticeDismissJob = lifecycleScope.launch {
+                delay(NOTICE_AUTO_DISMISS_MS)
+                clearStatusNotice()
+            }
+        }
+    }
+
+    private fun appendStatusNotice(extra: String) {
+        val combined = listOfNotNull(activeStatusNotice, extra)
+            .distinct()
+            .joinToString(" • ")
+        setTransientStatusNotice(combined)
+    }
+
+    fun dismissLowStorageAlarm() {
+        stopAlarmPlayer()
+        val current = _uiState.value
+        if (current is RecordingUiState.Error && current.isAlarmPlaying) {
+            _uiState.value = current.copy(isAlarmPlaying = false)
+        }
+        notificationManager.cancel(ALARM_NOTIFICATION_ID)
     }
 
     /**
      * Stops recording cleanly and shuts down the foreground service.
      */
     fun stopRecordingAndService() {
+        userExplicitlyStopped = true
+        _isRecording.value = false
+        noticeDismissJob?.cancel()
+        noticeDismissJob = null
+        stopAlarmPlayer()
+        deviceAudioCaptureManager.stopCapture()
         segmentManager.stop()
         releaseWakeLock()
+        disableTorchSafely()
         cameraProvider?.unbindAll()
         isCameraInitialized = false
+        isDualCameraActive = false
+        _zoomState.value = ZoomUiState()
+        activeConfigSummary = ""
+        activeStatusNotice = null
 
         if (isForegroundActive) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -127,7 +290,35 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         stopSelf()
     }
 
+    private fun applyUpdatedSettings() {
+        val updated = settingsRepository.current()
+        currentSettings = updated
+
+        // Clear any previous transient notice when settings change
+        clearStatusNotice()
+
+        // If the user explicitly stopped recording, keep it stopped until they tap Start
+        if (userExplicitlyStopped && !_isRecording.value && !isCameraInitialized) {
+            return
+        }
+
+        segmentManager.stop()
+        deviceAudioCaptureManager.stopCapture()
+        disableTorchSafely()
+        cameraProvider?.unbindAll()
+        isCameraInitialized = false
+        isDualCameraActive = false
+        _isRecording.value = false
+        _zoomState.value = ZoomUiState()
+        activeConfigSummary = ""
+        startRecordingPipeline()
+    }
+
     private fun startRecordingPipeline() {
+        userExplicitlyStopped = false
+        currentSettings = settingsRepository.current()
+        dismissLowStorageAlarm()
+
         if (!isForegroundActive) {
             promoteToForeground(
                 title = getString(R.string.notification_title_initializing),
@@ -138,67 +329,574 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         acquireWakeLock()
 
         if (!isCameraInitialized) {
+            _isRecording.value = false
             _uiState.value = RecordingUiState.Initializing
-            initializeCameraAndStart()
+            initializeCameraAndStart(currentSettings, retryOnTransientError = true)
         }
     }
 
-    private fun initializeCameraAndStart() {
+    private fun initializeCameraAndStart(
+        settings: RecordingSettings,
+        retryOnTransientError: Boolean
+    ) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
             try {
                 val provider = cameraProviderFuture.get()
                 cameraProvider = provider
 
-                val preview = Preview.Builder()
-                    .build()
-                    .also { it.surfaceProvider = pendingSurfaceProvider }
-                previewUseCase = preview
-
-                val qualitySelector = QualitySelector.from(
-                    Quality.FHD,
-                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
-                )
-                val recorder = Recorder.Builder()
-                    .setQualitySelector(qualitySelector)
-                    .build()
-                val videoCapture = VideoCapture.withOutput(recorder)
+                val pPreview = Preview.Builder().build().also {
+                    it.surfaceProvider = primarySurfaceProvider
+                }
+                primaryPreview = pPreview
 
                 provider.unbindAll()
-                provider.bindToLifecycle(
-                    this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    videoCapture
+                isDualCameraActive = false
+                clearStatusNotice()
+
+                val notices = mutableListOf<String>()
+                var bindResult: BindResult? = null
+
+                if (settings.cameraMode.isDual) {
+                    bindResult = tryBindDualConcurrentCameras(provider, settings, pPreview)
+                    if (bindResult != null) {
+                        isDualCameraActive = true
+                        notices.addAll(bindResult.notices)
+                    } else {
+                        val fallbackLabel = if (
+                            settings.cameraMode == CameraMode.DUAL_BACK_SMALL_FRONT_LARGE
+                        ) {
+                            "Front Camera"
+                        } else {
+                            "Back Camera"
+                        }
+                        notices.add(getString(R.string.notice_dual_fallback, fallbackLabel))
+                    }
+                }
+
+                if (bindResult == null) {
+                    val singleLensFacing = if (
+                        settings.cameraMode == CameraMode.FRONT ||
+                        settings.cameraMode == CameraMode.DUAL_BACK_SMALL_FRONT_LARGE
+                    ) {
+                        CameraSelector.LENS_FACING_FRONT
+                    } else {
+                        CameraSelector.LENS_FACING_BACK
+                    }
+
+                    bindResult = bindSingleCamera(
+                        provider = provider,
+                        settings = settings,
+                        lensFacing = singleLensFacing,
+                        preview = pPreview
+                    )
+                    notices.addAll(bindResult.notices)
+                }
+
+                // Re-assert preview surface provider after binding so returning from Settings
+                // never leaves a black viewfinder.
+                pPreview.surfaceProvider = primarySurfaceProvider
+
+                activeConfigSummary = bindResult.activeSummary
+                val combinedNotice = notices.takeIf { it.isNotEmpty() }?.joinToString(" • ")
+                setTransientStatusNotice(combinedNotice)
+
+                Log.i(
+                    TAG,
+                    "Active Recorder Config -> $activeConfigSummary | mode=${settings.cameraMode} | " +
+                        "dual=$isDualCameraActive | notice=$activeStatusNotice"
                 )
 
                 isCameraInitialized = true
-                segmentManager.start(videoCapture)
+                observePrimaryCameraZoom()
+                startDeviceAudioIfConfigured(settings)
+                segmentManager.start(
+                    videoCapture = bindResult.videoCapture,
+                    segmentDurationMs = settings.segmentInterval.durationMs,
+                    audioSource = settings.audioSource
+                )
             } catch (exc: Exception) {
-                val message = exc.localizedMessage ?: "Camera initialization failed"
-                Log.e(TAG, message, exc)
-                handleFatalError(message)
+                if (retryOnTransientError && !userExplicitlyStopped) {
+                    Log.w(TAG, "Transient camera bind error; retrying shortly...", exc)
+                    lifecycleScope.launch {
+                        delay(350L)
+                        if (!userExplicitlyStopped && !isCameraInitialized) {
+                            initializeCameraAndStart(settings, retryOnTransientError = false)
+                        }
+                    }
+                } else {
+                    val message = exc.localizedMessage ?: "Camera initialization failed"
+                    Log.e(TAG, message, exc)
+                    handleFatalError(message, triggerAlarm = false)
+                }
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private data class BindResult(
+        val videoCapture: VideoCapture<Recorder>,
+        val activeSummary: String,
+        val notices: List<String>
+    )
+
+    private fun bindSingleCamera(
+        provider: ProcessCameraProvider,
+        settings: RecordingSettings,
+        lensFacing: Int,
+        preview: Preview
+    ): BindResult {
+        val selector = resolveAvailableCameraSelector(provider, lensFacing)
+        val cameraInfo = provider.availableCameraInfos.firstOrNull {
+            it.lensFacing == lensFacing
+        } ?: provider.availableCameraInfos.first()
+
+        val notices = mutableListOf<String>()
+
+        val (resolvedQuality, qualityNotice) = resolveSupportedQuality(
+            cameraInfos = listOf(cameraInfo),
+            requested = settings.videoQuality
+        )
+        qualityNotice?.let { notices.add(it) }
+
+        val (resolvedFpsRange, resolvedFpsValue, fpsNotice) = resolveSupportedFps(
+            cameraInfos = listOf(cameraInfo),
+            requestedFps = settings.fps.fps,
+            isDualMode = false
+        )
+        fpsNotice?.let { notices.add(it) }
+
+        val (activeCodecLabel, codecNotice) = resolveActiveCodec(
+            cameraInfo = cameraInfo,
+            resolvedQuality = resolvedQuality,
+            requestedCodec = settings.codec
+        )
+        codecNotice?.let { notices.add(it) }
+
+        val qualitySelector = QualitySelector.from(
+            resolvedQuality,
+            FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+        )
+        val recorder = Recorder.Builder()
+            .setQualitySelector(qualitySelector)
+            .build()
+        val videoCapture = VideoCapture.Builder(recorder)
+            .setTargetFrameRate(resolvedFpsRange)
+            .build()
+
+        primaryCamera = provider.bindToLifecycle(
+            this,
+            selector,
+            preview,
+            videoCapture
+        )
+        applyTorchSetting(settings, cameraInfo.lensFacing)
+
+        val cameraLabel = if (cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT) {
+            "Front"
+        } else {
+            "Back"
+        }
+        val summary = formatConfigSummary(
+            resolutionLabel = resolveActualResolutionLabel(cameraInfo, resolvedQuality, settings.videoQuality),
+            fps = resolvedFpsValue,
+            codec = activeCodecLabel,
+            cameraLabel = cameraLabel
+        )
+        return BindResult(videoCapture, summary, notices)
+    }
+
+    private fun tryBindDualConcurrentCameras(
+        provider: ProcessCameraProvider,
+        settings: RecordingSettings,
+        sharedPreview: Preview
+    ): BindResult? {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT)) {
+            Log.w(TAG, "FEATURE_CAMERA_CONCURRENT not supported; falling back to single camera.")
+            return null
+        }
+
+        val matchingPair = provider.availableConcurrentCameraInfos.firstOrNull { pair ->
+            pair.any { it.lensFacing == CameraSelector.LENS_FACING_BACK } &&
+                pair.any { it.lensFacing == CameraSelector.LENS_FACING_FRONT }
+        } ?: run {
+            Log.w(TAG, "No concurrent back+front camera pair found; falling back to single camera.")
+            return null
+        }
+
+        val backInfo = matchingPair.first { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+        val frontInfo = matchingPair.first { it.lensFacing == CameraSelector.LENS_FACING_FRONT }
+        val pairInfos = listOf(backInfo, frontInfo)
+
+        val notices = mutableListOf<String>()
+
+        val (resolvedQuality, qualityNotice) = resolveSupportedQuality(
+            cameraInfos = pairInfos,
+            requested = settings.videoQuality
+        )
+        qualityNotice?.let { notices.add(it) }
+
+        val (resolvedFpsRange, resolvedFpsValue, fpsNotice) = resolveSupportedFps(
+            cameraInfos = pairInfos,
+            requestedFps = settings.fps.fps,
+            isDualMode = true
+        )
+        fpsNotice?.let { notices.add(it) }
+
+        val primaryInfo = if (settings.cameraMode == CameraMode.DUAL_BACK_SMALL_FRONT_LARGE) {
+            frontInfo
+        } else {
+            backInfo
+        }
+        val (activeCodecLabel, codecNotice) = resolveActiveCodec(
+            cameraInfo = primaryInfo,
+            resolvedQuality = resolvedQuality,
+            requestedCodec = settings.codec
+        )
+        codecNotice?.let { notices.add(it) }
+
+        return try {
+            val qualitySelector = QualitySelector.from(
+                resolvedQuality,
+                FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+            )
+            val recorder = Recorder.Builder()
+                .setQualitySelector(qualitySelector)
+                .build()
+            val videoCapture = VideoCapture.Builder(recorder)
+                .setTargetFrameRate(resolvedFpsRange)
+                .build()
+
+            val sharedUseCases = UseCaseGroup.Builder()
+                .addUseCase(sharedPreview)
+                .addUseCase(videoCapture)
+                .build()
+
+            val (backComposition, frontComposition) = buildDualCompositionSettings(settings.cameraMode)
+
+            val backConfig = SingleCameraConfig(
+                backInfo.cameraSelector,
+                sharedUseCases,
+                backComposition,
+                this
+            )
+            val frontConfig = SingleCameraConfig(
+                frontInfo.cameraSelector,
+                sharedUseCases,
+                frontComposition,
+                this
+            )
+
+            val orderedConfigs = when (settings.cameraMode) {
+                CameraMode.DUAL_BACK_SMALL_FRONT_LARGE -> listOf(frontConfig, backConfig)
+                else -> listOf(backConfig, frontConfig)
+            }
+
+            val concurrentCamera = provider.bindToLifecycle(orderedConfigs)
+            val backCamera = concurrentCamera.cameras.firstOrNull {
+                it.cameraInfo.lensFacing == CameraSelector.LENS_FACING_BACK
+            }
+            primaryCamera = backCamera ?: concurrentCamera.cameras.firstOrNull()
+            if (backCamera != null && backCamera.cameraInfo.hasFlashUnit()) {
+                backCamera.cameraControl.enableTorch(settings.torchEnabled)
+            }
+
+            val summary = formatConfigSummary(
+                resolutionLabel = resolveActualResolutionLabel(primaryInfo, resolvedQuality, settings.videoQuality),
+                fps = resolvedFpsValue,
+                codec = activeCodecLabel,
+                cameraLabel = "Dual"
+            )
+            BindResult(videoCapture, summary, notices)
+        } catch (exc: Exception) {
+            Log.w(TAG, "ConcurrentCamera bind failed; falling back to single camera.", exc)
+            null
+        }
+    }
+
+    private fun buildDualCompositionSettings(
+        mode: CameraMode
+    ): Pair<CompositionSettings, CompositionSettings> {
+        val fullFrame = CompositionSettings.Builder()
+            .setAlpha(1.0f)
+            .setOffset(0.0f, 0.0f)
+            .setScale(1.0f, 1.0f)
+            .build()
+
+        val pipOverlay = CompositionSettings.Builder()
+            .setAlpha(1.0f)
+            .setOffset(0.55f, 0.55f)
+            .setScale(0.35f, 0.35f)
+            .build()
+
+        return when (mode) {
+            CameraMode.DUAL_FRONT_SMALL_BACK_LARGE -> fullFrame to pipOverlay
+            CameraMode.DUAL_BACK_SMALL_FRONT_LARGE -> pipOverlay to fullFrame
+            CameraMode.DUAL_HALF_HALF -> {
+                val topHalf = CompositionSettings.Builder()
+                    .setAlpha(1.0f)
+                    .setOffset(0.0f, -0.5f)
+                    .setScale(1.0f, 0.5f)
+                    .build()
+                val bottomHalf = CompositionSettings.Builder()
+                    .setAlpha(1.0f)
+                    .setOffset(0.0f, 0.5f)
+                    .setScale(1.0f, 0.5f)
+                    .build()
+                topHalf to bottomHalf
+            }
+            else -> fullFrame to fullFrame
+        }
+    }
+
+    private fun resolveSupportedQuality(
+        cameraInfos: List<CameraInfo>,
+        requested: VideoQuality
+    ): Pair<Quality, String?> {
+        val perCameraQualities = cameraInfos.map { info ->
+            Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
+        }
+        val commonQualities = perCameraQualities
+            .reduceOrNull { acc, list -> acc.filter { it in list } }
+            .orEmpty()
+
+        val target = requested.cameraXQuality
+        if (commonQualities.isEmpty() || target in commonQualities) {
+            return target to null
+        }
+
+        val fallbackOrder = listOf(Quality.FHD, Quality.HD, Quality.SD, Quality.LOWEST)
+        val bestFallback = fallbackOrder.firstOrNull { it in commonQualities } ?: commonQualities.first()
+        val notice = getString(
+            R.string.notice_quality_fallback,
+            requested.label,
+            qualityDisplayName(bestFallback)
+        )
+        return bestFallback to notice
+    }
+
+    private data class FpsResolution(
+        val range: Range<Int>,
+        val displayFps: Int,
+        val notice: String?
+    )
+
+    private fun resolveSupportedFps(
+        cameraInfos: List<CameraInfo>,
+        requestedFps: Int,
+        isDualMode: Boolean
+    ): FpsResolution {
+        val perCameraRanges = cameraInfos.map { it.supportedFrameRateRanges }
+        val commonRanges = perCameraRanges
+            .reduceOrNull { acc, set -> acc.intersect(set) }
+            .orEmpty()
+
+        // Concurrent dual mode typically caps frame rate at 30 fps on hardware
+        val effectiveTarget = if (isDualMode && requestedFps > 30) 30 else requestedFps
+
+        val exactFixed = commonRanges.firstOrNull {
+            it.lower == effectiveTarget && it.upper == effectiveTarget
+        }
+        if (exactFixed != null) {
+            val notice = if (effectiveTarget != requestedFps) {
+                getString(R.string.notice_fps_fallback, requestedFps, effectiveTarget)
+            } else {
+                null
+            }
+            return FpsResolution(exactFixed, effectiveTarget, notice)
+        }
+
+        val enclosingRange = commonRanges
+            .filter { it.lower <= effectiveTarget && it.upper >= effectiveTarget }
+            .minByOrNull { it.upper - it.lower }
+        if (enclosingRange != null) {
+            val notice = if (effectiveTarget != requestedFps) {
+                getString(R.string.notice_fps_fallback, requestedFps, effectiveTarget)
+            } else {
+                null
+            }
+            return FpsResolution(Range(effectiveTarget, effectiveTarget), effectiveTarget, notice)
+        }
+
+        val bestFallback = commonRanges
+            .filter { it.upper <= 30 }
+            .maxByOrNull { it.upper }
+            ?: commonRanges.maxByOrNull { it.upper }
+            ?: Range(30, 30)
+
+        val fallbackFps = bestFallback.upper
+        val notice = if (fallbackFps != requestedFps) {
+            getString(R.string.notice_fps_fallback, requestedFps, fallbackFps)
+        } else {
+            null
+        }
+        return FpsResolution(bestFallback, fallbackFps, notice)
+    }
+
+    private fun resolveActiveCodec(
+        cameraInfo: CameraInfo,
+        resolvedQuality: Quality,
+        requestedCodec: VideoCodecOption
+    ): Pair<String, String?> {
+        if (requestedCodec == VideoCodecOption.H264_AVC) {
+            return "H.264 (AVC)" to null
+        }
+
+        val profiles = Recorder.getVideoCapabilities(cameraInfo)
+            .getProfiles(resolvedQuality, DynamicRange.SDR)
+        val hasHevcInCameraProfile = profiles?.videoProfiles?.any {
+            it.mediaType.equals("video/hevc", ignoreCase = true)
+        } == true
+        val hasHevcSystemEncoder = SettingsRepository.isHevcEncoderSupported()
+
+        return if (hasHevcInCameraProfile && hasHevcSystemEncoder) {
+            "H.265 (HEVC)" to null
+        } else {
+            val notice = getString(R.string.notice_codec_fallback)
+            "H.264 (AVC)" to notice
+        }
+    }
+
+    private fun resolveActualResolutionLabel(
+        cameraInfo: CameraInfo,
+        resolvedQuality: Quality,
+        requestedQuality: VideoQuality
+    ): String {
+        val profile = Recorder.getVideoCapabilities(cameraInfo)
+            .getProfiles(resolvedQuality, DynamicRange.SDR)
+            ?.videoProfiles
+            ?.firstOrNull()
+        return if (profile != null) {
+            "${profile.width}x${profile.height}"
+        } else {
+            if (resolvedQuality == requestedQuality.cameraXQuality) {
+                requestedQuality.label.substringBefore(" ")
+            } else {
+                qualityDisplayName(resolvedQuality)
+            }
+        }
+    }
+
+    private fun formatConfigSummary(
+        resolutionLabel: String,
+        fps: Int,
+        codec: String,
+        cameraLabel: String
+    ): String {
+        val shortCodec = if (codec.contains("265")) "H.265" else "H.264"
+        return "$cameraLabel · $resolutionLabel · ${fps}fps · $shortCodec"
+    }
+
+    private fun qualityDisplayName(quality: Quality): String = when (quality) {
+        Quality.UHD -> "2160p"
+        Quality.FHD -> "1080p"
+        Quality.HD -> "720p"
+        Quality.SD -> "480p/360p"
+        Quality.LOWEST -> "240p"
+        else -> quality.toString()
+    }
+
+    private fun resolveAvailableCameraSelector(
+        provider: ProcessCameraProvider,
+        preferredLensFacing: Int
+    ): CameraSelector {
+        val preferredSelector = if (preferredLensFacing == CameraSelector.LENS_FACING_FRONT) {
+            CameraSelector.DEFAULT_FRONT_CAMERA
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+        return if (runCatching { provider.hasCamera(preferredSelector) }.getOrDefault(false)) {
+            preferredSelector
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+    }
+
+    private fun observePrimaryCameraZoom() {
+        val cam = primaryCamera ?: return
+        cam.cameraInfo.zoomState.observe(this) { state ->
+            _zoomState.value = ZoomUiState(
+                currentRatio = state.zoomRatio,
+                minRatio = state.minZoomRatio,
+                maxRatio = state.maxZoomRatio
+            )
+        }
+    }
+
+    private fun startDeviceAudioIfConfigured(settings: RecordingSettings) {
+        if (settings.audioSource != AudioSourceOption.DEVICE) {
+            deviceAudioCaptureManager.stopCapture()
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            appendStatusNotice(getString(R.string.notice_device_audio_api29))
+            return
+        }
+        if (mediaProjectionDeclined) {
+            appendStatusNotice(getString(R.string.notice_device_audio_declined))
+            return
+        }
+        val code = mediaProjectionResultCode
+        val data = mediaProjectionData
+        if (code == null || data == null) {
+            // Waiting for MainActivity to supply MediaProjection consent
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && isForegroundActive) {
+            val currentTitle = getString(R.string.notification_title_initializing)
+            val currentText = getString(R.string.notification_text_initializing)
+            startForeground(
+                NOTIFICATION_ID,
+                buildOngoingNotification(currentTitle, currentText),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        }
+
+        deviceAudioCaptureManager.startCapture(code, data) { notice ->
+            appendStatusNotice(notice)
+        }
+    }
+
+    private fun applyTorchSetting(settings: RecordingSettings, lensFacing: Int) {
+        val cam = primaryCamera ?: return
+        val isBackActive = lensFacing == CameraSelector.LENS_FACING_BACK
+        if (cam.cameraInfo.hasFlashUnit()) {
+            cam.cameraControl.enableTorch(isBackActive && settings.torchEnabled)
+        }
+    }
+
+    private fun disableTorchSafely() {
+        try {
+            if (primaryCamera?.cameraInfo?.hasFlashUnit() == true) {
+                primaryCamera?.cameraControl?.enableTorch(false)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     // region VideoSegmentManager.Listener
 
     override fun onSegmentStarted(partNumber: Int, fileName: String) {
-        val totalSeconds = VideoSegmentManager.SEGMENT_DURATION_MS / 1000L
+        _isRecording.value = true
+        val totalSeconds = currentSettings.segmentInterval.durationMs?.let { it / 1000L }
         _uiState.value = RecordingUiState.Recording(
             partNumber = partNumber,
             fileName = fileName,
             elapsedSeconds = 0L,
-            totalSeconds = totalSeconds
+            totalSeconds = totalSeconds,
+            cameraMode = currentSettings.cameraMode,
+            isDualCameraActive = isDualCameraActive,
+            activeConfigSummary = activeConfigSummary,
+            statusNotice = activeStatusNotice
         )
         updateNotification(
             title = getString(R.string.notification_title_recording, partNumber),
-            text = getString(R.string.notification_text_elapsed, "00:00", "05:00")
+            text = "${formatNotificationElapsed(0L, totalSeconds)} • $activeConfigSummary"
         )
     }
 
-    override fun onSegmentTimerTick(elapsedSeconds: Long, totalSeconds: Long) {
+    override fun onSegmentTimerTick(elapsedSeconds: Long, totalSeconds: Long?) {
         val current = _uiState.value
         val partNumber = if (current is RecordingUiState.Recording) current.partNumber else 1
         val fileName = if (current is RecordingUiState.Recording) current.fileName else ""
@@ -207,16 +905,16 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
             partNumber = partNumber,
             fileName = fileName,
             elapsedSeconds = elapsedSeconds,
-            totalSeconds = totalSeconds
+            totalSeconds = totalSeconds,
+            cameraMode = currentSettings.cameraMode,
+            isDualCameraActive = isDualCameraActive,
+            activeConfigSummary = activeConfigSummary,
+            statusNotice = activeStatusNotice
         )
 
         updateNotification(
             title = getString(R.string.notification_title_recording, partNumber),
-            text = getString(
-                R.string.notification_text_elapsed,
-                formatDuration(elapsedSeconds),
-                formatDuration(totalSeconds)
-            )
+            text = "${formatNotificationElapsed(elapsedSeconds, totalSeconds)} • $activeConfigSummary"
         )
     }
 
@@ -231,31 +929,46 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     override fun onStorageLow(availableMb: Long) {
         val message = getString(R.string.error_storage_low, availableMb)
         Log.w(TAG, message)
-        handleFatalError(message)
+        handleFatalError(message, triggerAlarm = currentSettings.lowStorageAlarmEnabled)
     }
 
     override fun onRotationError(errorMessage: String) {
         Log.e(TAG, "Rotation error: $errorMessage")
-        handleFatalError(errorMessage)
+        handleFatalError(errorMessage, triggerAlarm = false)
     }
 
     override fun onRecordingStopped() {
+        _isRecording.value = false
         _uiState.value = RecordingUiState.Stopped
     }
 
     // endregion
 
-    private fun handleFatalError(message: String) {
-        _uiState.value = RecordingUiState.Error(message)
+    private fun handleFatalError(message: String, triggerAlarm: Boolean) {
+        _isRecording.value = false
+        noticeDismissJob?.cancel()
+        noticeDismissJob = null
         releaseWakeLock()
+        disableTorchSafely()
         cameraProvider?.unbindAll()
         isCameraInitialized = false
+        isDualCameraActive = false
+        activeConfigSummary = ""
+        activeStatusNotice = null
 
         if (isForegroundActive) {
             stopForeground(STOP_FOREGROUND_DETACH)
             isForegroundActive = false
         }
 
+        if (triggerAlarm) {
+            startAlarmPlayer()
+            _uiState.value = RecordingUiState.Error(message, isAlarmPlaying = true)
+            showLowStorageAlarmNotification(message)
+            return
+        }
+
+        _uiState.value = RecordingUiState.Error(message, isAlarmPlaying = false)
         val errorNotification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(getString(R.string.notification_title_error))
@@ -266,6 +979,68 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
 
         notificationManager.notify(NOTIFICATION_ID, errorNotification)
         stopSelf()
+    }
+
+    private fun startAlarmPlayer() {
+        stopAlarmPlayer()
+        try {
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            alarmPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(applicationContext, alarmUri)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (exc: Exception) {
+            Log.e(TAG, "Failed to start low-storage alarm sound", exc)
+        }
+    }
+
+    private fun stopAlarmPlayer() {
+        try {
+            alarmPlayer?.apply {
+                if (isPlaying) stop()
+                release()
+            }
+        } catch (_: Exception) {
+        } finally {
+            alarmPlayer = null
+        }
+    }
+
+    private fun showLowStorageAlarmNotification(message: String) {
+        val dismissIntent = Intent(this, RecordingService::class.java).apply {
+            action = ACTION_DISMISS_ALARM
+        }
+        val dismissPendingIntent = PendingIntent.getService(
+            this,
+            REQUEST_CODE_DISMISS_ALARM,
+            dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(getString(R.string.notification_title_low_storage_alarm))
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setContentIntent(createOpenAppIntent())
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.action_dismiss_alarm),
+                dismissPendingIntent
+            )
+            .build()
+
+        notificationManager.notify(ALARM_NOTIFICATION_ID, notification)
     }
 
     private fun promoteToForeground(title: String, text: String) {
@@ -326,9 +1101,9 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         )
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val recordingChannel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
                 getString(R.string.notification_channel_name),
                 NotificationManager.IMPORTANCE_LOW
@@ -336,7 +1111,15 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
                 description = getString(R.string.notification_channel_description)
                 setShowBadge(false)
             }
-            notificationManager.createNotificationChannel(channel)
+            val alarmChannel = NotificationChannel(
+                ALARM_CHANNEL_ID,
+                getString(R.string.alarm_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = getString(R.string.alarm_channel_description)
+            }
+            notificationManager.createNotificationChannel(recordingChannel)
+            notificationManager.createNotificationChannel(alarmChannel)
         }
     }
 
@@ -358,9 +1141,17 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
                 wakeLock?.release()
             }
         } catch (_: Exception) {
-            // Ignore if already released
         } finally {
             wakeLock = null
+        }
+    }
+
+    private fun formatNotificationElapsed(elapsedSeconds: Long, totalSeconds: Long?): String {
+        val elapsedStr = formatDuration(elapsedSeconds)
+        return if (totalSeconds != null) {
+            getString(R.string.notification_text_elapsed, elapsedStr, formatDuration(totalSeconds))
+        } else {
+            getString(R.string.notification_text_elapsed_unlimited, elapsedStr)
         }
     }
 
@@ -371,23 +1162,33 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     }
 
     override fun onDestroy() {
+        stopAlarmPlayer()
+        deviceAudioCaptureManager.stopCapture()
         segmentManager.stop()
         releaseWakeLock()
+        disableTorchSafely()
         cameraProvider?.unbindAll()
         super.onDestroy()
     }
 
     companion object {
         private const val TAG = "RecordingService"
-        private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L // 6 hours safety cap
+        private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
+        private const val NOTICE_AUTO_DISMISS_MS = 4500L
 
         const val NOTIFICATION_CHANNEL_ID = "continuous_recording_channel"
+        const val ALARM_CHANNEL_ID = "low_storage_alarm_channel"
         const val NOTIFICATION_ID = 1001
+        const val ALARM_NOTIFICATION_ID = 1002
 
         private const val REQUEST_CODE_OPEN_APP = 100
         private const val REQUEST_CODE_STOP = 101
+        private const val REQUEST_CODE_DISMISS_ALARM = 102
 
         const val ACTION_START_RECORDING = "com.example.continuousrecorder.action.START"
         const val ACTION_STOP_RECORDING = "com.example.continuousrecorder.action.STOP"
+        const val ACTION_APPLY_SETTINGS = "com.example.continuousrecorder.action.APPLY_SETTINGS"
+        const val ACTION_DISMISS_ALARM = "com.example.continuousrecorder.action.DISMISS_ALARM"
+        const val ACTION_RESET_ZOOM = "com.example.continuousrecorder.action.RESET_ZOOM"
     }
 }

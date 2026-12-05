@@ -1,4 +1,4 @@
-# Troubleshooting Guide — Continuous Video Recorder
+# Troubleshooting Guide — Off-Lock-Screen Continuous Video Recorder
 
 If something isn't working as expected, find your issue below and follow the steps.
 
@@ -15,50 +15,44 @@ If something isn't working as expected, find your issue below and follow the ste
 ---
 
 ## 2. App Opens and Says "Permissions Required"
-- **Cause:** Camera, Microphone, or Notification permission was denied.
 - **Fix:**
-  1. Tap the **Grant Permissions** button in the center of the screen.
-  2. Choose **While using the app** (for Camera & Microphone) and **Allow** (for Notifications).
-  3. If no popup appears when tapping the button:
-     - Open phone **Settings > Apps > Continuous Video Recorder > Permissions**.
-     - Set **Camera**, **Microphone**, and **Notifications** to **Allow**.
-     - Reopen the app.
+  1. Tap **Grant Permissions** in the center of the screen and choose **While using the app** (Camera & Microphone) and **Allow** (Notifications).
+  2. If no popup appears, go to **Settings > Apps > Continuous Video Recorder > Permissions** and enable **Camera**, **Microphone**, and **Notifications**.
 
 ---
 
 ## 3. Recording Stops After Locking the Screen
-- **Cause 1 (Most Common): Phone Battery Optimization**
+- **Cause 1: "Keep Recording on Screen Lock" is turned OFF in Settings**
+  - **Fix:** Tap the **Settings** gear icon → under **Recording & Storage**, turn **Keep Recording on Screen Lock** **ON** → tap **Apply & Return**.
+- **Cause 2: Phone Battery Optimization**
   - Brands like Samsung, Xiaomi/Redmi, Oppo, Vivo, and Realme aggressively stop background apps when the screen is off.
   - **Fix:** Go to **Settings > Apps > Continuous Video Recorder > Battery** and set it to **Unrestricted** / **No restrictions**.
-- **Cause 2: Swiping the App Out of Recent Apps**
-  - **Fix:** Do **not** swipe the app away from the Recent Apps switcher. Just press the **Home** button or **Power** button to lock the screen.
-- **Cause 3: Another App Opened the Camera**
-  - **Fix:** Opening the stock Camera app, WhatsApp video call, Instagram camera, etc., takes control of the camera hardware and interrupts background recording.
+- **Cause 3: Swiping the App Out of Recent Apps or Opening Another Camera App**
+  - **Fix:** Press **Home** or **Power** instead of swiping the app away, and avoid opening other camera apps while recording.
 
 ---
 
-## 4. No Audio (or Audio Stops) When Screen Is Locked on Android 14 / 15
-- **Cause:** On Android 14 (API 34) and Android 15 (API 35), background microphone access requires `FOREGROUND_SERVICE_MICROPHONE` and `android:foregroundServiceType="camera|microphone"` in `AndroidManifest.xml`.
-- **Current Build Status:** The current manifest uses `foregroundServiceType="camera"`. Video recording continues cleanly when locked, while Android 14+ may restrict background audio capture unless `microphone` is also declared as a foreground service type.
+## 4. Dual Camera / 60 fps / H.265 (HEVC) Shows a Fallback Banner
+- **Why:** Not all Android phones support hardware concurrent dual cameras (`FEATURE_CAMERA_CONCURRENT`), `60 fps` video, or `H.265 (HEVC)` in CameraX's SDR profile.
+- **What happens:** The app **never crashes**—it automatically falls back to a supported camera/resolution/FPS/H.264 codec, shows a temporary yellow notice banner (which auto-hides after ~4.5 seconds or when tapped), and displays the actual active configuration in the top pill (e.g., `Back · 1920x1080 · 30fps · H.264`).
 
 ---
 
-## 5. Recording Stops With "Low storage" Notification
-- **Cause:** Your phone has less than **50 MB** of free internal storage.
-- **Fix:**
-  1. Move existing videos from `Movies/ContinuousRecorder/` to a computer or cloud storage, or delete old segments.
-  2. Reopen the app or tap **Start Recording**.
+## 5. Device Sound (Internal Audio) Is Silent or Not Captured
+- **Cause:** Android's `AudioPlaybackCaptureConfiguration` requires:
+  1. **Android 10 (API 29) or newer**
+  2. Accepting the **"Start recording or casting"** (`MediaProjection`) popup when prompted
+  3. The playing app must allow playback capture (apps like Netflix, banking apps, or DRM players set `allowAudioPlaybackCapture="false"`, which produces silence).
+- **Fix:** If you declined the popup, switch Audio to **Off** and back to **Device** (or tap **Start Recording**) to re-prompt, or use **Mic Sound**.
 
 ---
 
-## 6. I Can't See the Videos in My Gallery App
-- **Fix:**
-  1. Open your phone's **Files / My Files** app instead of Gallery.
-  2. Navigate to **Internal storage > Movies > ContinuousRecorder**.
-  3. If the video was just recorded, wait a few seconds or tap **Stop Recording** so Android finishes indexing the `.mp4` file.
+## 6. Loud Low-Storage Alarm Won't Stop
+- **Why:** When free storage drops below **50 MB**, recording stops safely to prevent file corruption and plays a continuous alarm (if enabled in Settings).
+- **Fix:** Tap **Stop Alarm** on the notification, on the main camera screen, or inside **Settings > Recording & Storage**, then delete old videos from **Recorded Files** to free space.
 
 ---
 
 ## 7. Running on BlueStacks / Android Emulators
 - On **BlueStacks 5 (Android 9 / Pie64)**, the app installs, auto-starts `RecordingService` in the foreground, and keeps running when backgrounded.
-- However, BlueStacks' emulated camera (`INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY`) does not deliver hardware H.264 keyframes without a properly configured virtual webcam, so `.mp4` files may not finalize on BlueStacks. Always test final `.mp4` playback and 5-minute rotation on a **physical Android phone**.
+- However, BlueStacks' emulated camera (`INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY`) does not deliver hardware H.264 keyframes without a properly configured virtual webcam, so `.mp4` files may not finalize on BlueStacks. Always test final `.mp4` playback, pinch-to-zoom, and segment rotation on a **physical Android phone**.

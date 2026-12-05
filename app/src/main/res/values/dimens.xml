@@ -1,0 +1,19 @@
+<resources>
+    <!-- Consistent 4dp / 8dp Spacing Grid -->
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+
+    <!-- Minimum Touch Target -->
+    <dimen name="min_touch_target">48dp</dimen>
+
+    <!-- Corner Radii -->
+    <dimen name="radius_card">12dp</dimen>
+    <dimen name="radius_panel">16dp</dimen>
+    <dimen name="radius_pill">999dp</dimen>
+
+    <!-- Hairline Border -->
+    <dimen name="stroke_hairline">1dp</dimen>
+</resources>

@@ -16,6 +16,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
+import com.example.continuousrecorder.settings.AudioSourceOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,12 +28,11 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Manages continuous 5-minute (300,000 ms) video segment rotation using CameraX
- * [VideoCapture] and [MediaStoreOutputOptions].
+ * Manages continuous segmented video recording using CameraX [VideoCapture] and
+ * [MediaStoreOutputOptions].
  *
- * Each segment is saved to `Movies/ContinuousRecorder/` with a unique timestamped filename
- * (`VID_yyyyMMdd_HHmmss_partN.mp4`). When the 5-minute timer completes, the active [Recording]
- * is stopped cleanly; upon [VideoRecordEvent.Finalize], the next segment starts immediately.
+ * Supports configurable split intervals (1, 5, 10, 15, 30 min, or Unlimited),
+ * configurable audio source, and low-storage protection.
  */
 class VideoSegmentManager(
     private val context: Context,
@@ -42,7 +42,7 @@ class VideoSegmentManager(
 
     interface Listener {
         fun onSegmentStarted(partNumber: Int, fileName: String)
-        fun onSegmentTimerTick(elapsedSeconds: Long, totalSeconds: Long)
+        fun onSegmentTimerTick(elapsedSeconds: Long, totalSeconds: Long?)
         fun onSegmentFinalized(partNumber: Int, outputUri: String?, errorMessage: String?)
         fun onStorageLow(availableMb: Long)
         fun onRotationError(errorMessage: String)
@@ -53,17 +53,26 @@ class VideoSegmentManager(
     private var activeRecording: Recording? = null
     private var segmentTimerJob: Job? = null
 
+    private var segmentDurationMs: Long? = SEGMENT_DURATION_MS
+    private var audioSource: AudioSourceOption = AudioSourceOption.MIC
+
     private var partNumber = 0
     private var isRotating = false
     private var isStopped = true
 
     /**
-     * Begins continuous segmented recording with the given [VideoCapture] use case.
+     * Begins continuous segmented recording with the given [VideoCapture] and options.
      */
-    fun start(videoCapture: VideoCapture<Recorder>) {
+    fun start(
+        videoCapture: VideoCapture<Recorder>,
+        segmentDurationMs: Long? = SEGMENT_DURATION_MS,
+        audioSource: AudioSourceOption = AudioSourceOption.MIC
+    ) {
         if (!isStopped && activeRecording != null) return
 
         this.videoCapture = videoCapture
+        this.segmentDurationMs = segmentDurationMs
+        this.audioSource = audioSource
         this.isStopped = false
         this.isRotating = false
         this.partNumber = 0
@@ -116,7 +125,10 @@ class VideoSegmentManager(
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
 
-            if (hasAudioPermission) {
+            // Note: AudioSourceOption.DEVICE requires MediaProjection / AudioPlaybackCaptureConfiguration
+            // which cannot run silently from a background camera service without an interactive projection
+            // prompt, so CameraX Recorder only attaches microphone audio when MIC is selected.
+            if (audioSource == AudioSourceOption.MIC && hasAudioPermission) {
                 pendingRecording.withAudioEnabled()
             }
 
@@ -173,7 +185,6 @@ class VideoSegmentManager(
             }
 
             is VideoRecordEvent.Finalize -> {
-                // Always cancel timer when a segment finalizes (whether rotated, stopped, or errored)
                 cancelTimer()
                 activeRecording = null
 
@@ -213,14 +224,24 @@ class VideoSegmentManager(
 
     private fun startSegmentTimer() {
         cancelTimer()
-        val totalSeconds = SEGMENT_DURATION_MS / 1000L
+        val totalSeconds = segmentDurationMs?.let { it / 1000L }
 
         segmentTimerJob = scope.launch {
             var elapsedSeconds = 0L
             while (isActive && !isStopped) {
                 listener.onSegmentTimerTick(elapsedSeconds, totalSeconds)
 
-                if (elapsedSeconds >= totalSeconds) {
+                // Periodically check free storage (every 10s) so Unlimited or long segments
+                // stop cleanly and finalize the MP4 before storage is exhausted.
+                if (elapsedSeconds > 0L && elapsedSeconds % STORAGE_CHECK_INTERVAL_SEC == 0L) {
+                    val availableBytes = getAvailableStorageBytes()
+                    if (availableBytes < MIN_FREE_SPACE_BYTES) {
+                        handleLowStorageMidSegment(availableBytes / (1024L * 1024L))
+                        break
+                    }
+                }
+
+                if (totalSeconds != null && elapsedSeconds >= totalSeconds) {
                     triggerSegmentRotation()
                     break
                 }
@@ -229,6 +250,13 @@ class VideoSegmentManager(
                 elapsedSeconds += 1L
             }
         }
+    }
+
+    private fun handleLowStorageMidSegment(availableMb: Long) {
+        isStopped = true
+        isRotating = false
+        activeRecording?.stop()
+        listener.onStorageLow(availableMb)
     }
 
     private fun triggerSegmentRotation() {
@@ -260,11 +288,14 @@ class VideoSegmentManager(
     }
 
     companion object {
-        /** Duration of each recorded video segment: 5 minutes (300,000 ms). */
+        /** Default duration of each recorded video segment: 5 minutes (300,000 ms). */
         const val SEGMENT_DURATION_MS: Long = 300_000L
 
-        /** Minimum free storage required to start a new segment (50 MB). */
+        /** Minimum free storage required to start/continue recording (50 MB). */
         const val MIN_FREE_SPACE_BYTES: Long = 50L * 1024L * 1024L
+
+        /** Interval in seconds between periodic storage checks during active recording. */
+        const val STORAGE_CHECK_INTERVAL_SEC: Long = 10L
 
         /** Subfolder inside Movies/ where segmented videos are saved. */
         const val APP_FOLDER_NAME: String = "ContinuousRecorder"
