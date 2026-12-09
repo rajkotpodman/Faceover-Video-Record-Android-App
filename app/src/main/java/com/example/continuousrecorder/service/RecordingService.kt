@@ -18,11 +18,13 @@ import android.os.PowerManager
 import android.util.Log
 import android.util.Range
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
 import androidx.camera.core.DynamicRange
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -38,6 +40,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.continuousrecorder.R
 import com.example.continuousrecorder.audio.DeviceAudioCaptureManager
 import com.example.continuousrecorder.settings.AudioSourceOption
+import com.example.continuousrecorder.settings.CameraFilter
 import com.example.continuousrecorder.settings.CameraMode
 import com.example.continuousrecorder.settings.RecordingSettings
 import com.example.continuousrecorder.settings.SettingsRepository
@@ -45,6 +48,15 @@ import com.example.continuousrecorder.settings.VideoCodecOption
 import com.example.continuousrecorder.settings.VideoQuality
 import com.example.continuousrecorder.storage.VideoSegmentManager
 import com.example.continuousrecorder.ui.MainActivity
+import com.example.continuousrecorder.vision.DetectedFace
+import com.example.continuousrecorder.vision.ExpressionFaceResult
+import com.example.continuousrecorder.vision.FaceDetectionResult
+import com.example.continuousrecorder.vision.FaceEmbeddingExtractor
+import com.example.continuousrecorder.vision.GlColorFilterProcessor
+import com.example.continuousrecorder.vision.MediaPipeFaceLandmarkerProcessor
+import com.example.continuousrecorder.vision.PoseDetectionResult
+import com.example.continuousrecorder.vision.ReferenceFaceStorage
+import com.example.continuousrecorder.vision.VisionAnalyzer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +64,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Foreground [LifecycleService] that owns CameraX [ProcessCameraProvider], [VideoCapture],
@@ -107,6 +121,35 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     private val _zoomState = MutableStateFlow(ZoomUiState())
     val zoomState: StateFlow<ZoomUiState> = _zoomState.asStateFlow()
 
+    /** Null when Face Detection is disabled; 0..N when ImageAnalysis is active. */
+    private val _faceCount = MutableStateFlow<Int?>(null)
+    val faceCount: StateFlow<Int?> = _faceCount.asStateFlow()
+
+    /** Latest detected face bounding boxes & landmarks for [com.example.continuousrecorder.vision.FaceOverlayView]. */
+    private val _faceDetections = MutableStateFlow<FaceDetectionResult?>(null)
+    val faceDetections: StateFlow<FaceDetectionResult?> = _faceDetections.asStateFlow()
+
+    /** Null when Pose Detection is disabled; true/false when Pose ImageAnalysis is active. */
+    private val _bodyDetected = MutableStateFlow<Boolean?>(null)
+    val bodyDetected: StateFlow<Boolean?> = _bodyDetected.asStateFlow()
+
+    /** Latest detected skeleton pose for [com.example.continuousrecorder.vision.PoseOverlayView]. */
+    private val _poseDetections = MutableStateFlow<PoseDetectionResult?>(null)
+    val poseDetections: StateFlow<PoseDetectionResult?> = _poseDetections.asStateFlow()
+
+    /** Latest MediaPipe 478-landmark + blendshape + head pose result. */
+    private val _expressionResult = MutableStateFlow<ExpressionFaceResult?>(null)
+    val expressionResult: StateFlow<ExpressionFaceResult?> = _expressionResult.asStateFlow()
+
+    data class FilterUiState(
+        val filter: CameraFilter = CameraFilter.NONE,
+        val isPreviewOnlyFallback: Boolean = false,
+        val isGlOverlayActive: Boolean = false
+    )
+
+    private val _filterState = MutableStateFlow(FilterUiState())
+    val filterState: StateFlow<FilterUiState> = _filterState.asStateFlow()
+
     private lateinit var notificationManager: NotificationManager
     private lateinit var segmentManager: VideoSegmentManager
     private lateinit var settingsRepository: SettingsRepository
@@ -123,10 +166,16 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var alarmPlayer: MediaPlayer? = null
+    private var visionAnalysisExecutor: ExecutorService? = null
+    private var activeVisionAnalyzer: VisionAnalyzer? = null
+    private var activeMediaPipeProcessor: MediaPipeFaceLandmarkerProcessor? = null
+    private var activeEmbeddingExtractor: FaceEmbeddingExtractor? = null
+    private var activeFilterProcessor: GlColorFilterProcessor? = null
 
     private var isCameraInitialized = false
     private var isForegroundActive = false
     private var isDualCameraActive = false
+    private var isVisionPaused = false
     private var userExplicitlyStopped = false
     private var activeConfigSummary: String = ""
     private var activeStatusNotice: String? = null
@@ -136,7 +185,7 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(NotificationManager::class.java)
-        settingsRepository = SettingsRepository(applicationContext)
+        settingsRepository = SettingsRepository.getInstance(applicationContext)
         currentSettings = settingsRepository.current()
         deviceAudioCaptureManager = DeviceAudioCaptureManager(applicationContext, lifecycleScope)
         createNotificationChannels()
@@ -174,6 +223,39 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     fun attachPreviewSurfaceProvider(primary: Preview.SurfaceProvider?) {
         primarySurfaceProvider = primary
         primaryPreview?.surfaceProvider = primary
+
+        if (primary != null && !isCameraInitialized) {
+            // Ensure live viewfinder is always visible even when recording is stopped
+            currentSettings = settingsRepository.current()
+            initializeCameraAndStart(
+                settings = currentSettings,
+                retryOnTransientError = true,
+                startRecordingAfterBind = !userExplicitlyStopped
+            )
+        } else if (primary == null && !_isRecording.value && !isForegroundActive) {
+            releaseVisionDetection()
+            releaseFilterProcessor()
+            disableTorchSafely()
+            cameraProvider?.unbindAll()
+            isCameraInitialized = false
+            stopSelf()
+        }
+    }
+
+    /**
+     * Pauses or resumes ML Kit face/pose inference when [MainActivity] is backgrounded/locked
+     * to save CPU, battery, and thermal headroom without interrupting [VideoCapture].
+     */
+    fun setVisionAnalysisPaused(paused: Boolean) {
+        isVisionPaused = paused
+        activeVisionAnalyzer?.setPaused(paused)
+        activeMediaPipeProcessor?.setPaused(paused)
+        if (paused) {
+            activeFilterProcessor?.updateDetectedFaces(emptyList())
+            _faceDetections.value = null
+            _poseDetections.value = null
+            _expressionResult.value = null
+        }
     }
 
     fun setZoomRatio(requestedRatio: Float) {
@@ -199,6 +281,31 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
             cam.cameraInfo.hasFlashUnit()
         ) {
             cam.cameraControl.enableTorch(enabled)
+        }
+    }
+
+    /**
+     * Updates the active color filter. If [GlColorFilterProcessor] is already bound, updates
+     * the shader matrix live without interrupting recording; otherwise rebinds if needed.
+     */
+    fun setLiveFilter(filter: CameraFilter) {
+        currentSettings = settingsRepository.current()
+        val processor = activeFilterProcessor
+        if (processor != null) {
+            processor.activeFilter = filter
+            _filterState.value = FilterUiState(filter, isPreviewOnlyFallback = false)
+            return
+        }
+
+        if (isDualCameraActive || _filterState.value.isPreviewOnlyFallback) {
+            _filterState.value = FilterUiState(filter, isPreviewOnlyFallback = filter != CameraFilter.NONE)
+            return
+        }
+
+        if (isCameraInitialized && filter != CameraFilter.NONE) {
+            applyUpdatedSettings()
+        } else {
+            _filterState.value = FilterUiState(filter, isPreviewOnlyFallback = false)
         }
     }
 
@@ -265,6 +372,8 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     /**
      * Stops recording cleanly and shuts down the foreground service.
      */
+    private var activeVideoCapture: VideoCapture<Recorder>? = null
+
     fun stopRecordingAndService() {
         userExplicitlyStopped = true
         _isRecording.value = false
@@ -274,11 +383,6 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         deviceAudioCaptureManager.stopCapture()
         segmentManager.stop()
         releaseWakeLock()
-        disableTorchSafely()
-        cameraProvider?.unbindAll()
-        isCameraInitialized = false
-        isDualCameraActive = false
-        _zoomState.value = ZoomUiState()
         activeConfigSummary = ""
         activeStatusNotice = null
 
@@ -287,31 +391,49 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
             isForegroundActive = false
         }
         _uiState.value = RecordingUiState.Stopped
-        stopSelf()
+
+        // Keep live Preview (+ Vision/Filters) bound while MainActivity is still visible
+        if (primarySurfaceProvider == null) {
+            releaseVisionDetection()
+            releaseFilterProcessor()
+            disableTorchSafely()
+            cameraProvider?.unbindAll()
+            activeVideoCapture = null
+            isCameraInitialized = false
+            isDualCameraActive = false
+            _zoomState.value = ZoomUiState()
+            stopSelf()
+        }
     }
 
     private fun applyUpdatedSettings() {
         val updated = settingsRepository.current()
         currentSettings = updated
-
-        // Clear any previous transient notice when settings change
         clearStatusNotice()
 
-        // If the user explicitly stopped recording, keep it stopped until they tap Start
-        if (userExplicitlyStopped && !_isRecording.value && !isCameraInitialized) {
-            return
-        }
-
+        val shouldRecord = !userExplicitlyStopped || _isRecording.value
         segmentManager.stop()
         deviceAudioCaptureManager.stopCapture()
+        releaseVisionDetection()
+        releaseFilterProcessor()
         disableTorchSafely()
         cameraProvider?.unbindAll()
+        activeVideoCapture = null
         isCameraInitialized = false
         isDualCameraActive = false
         _isRecording.value = false
         _zoomState.value = ZoomUiState()
         activeConfigSummary = ""
-        startRecordingPipeline()
+
+        if (shouldRecord) {
+            startRecordingPipeline()
+        } else if (primarySurfaceProvider != null) {
+            initializeCameraAndStart(
+                settings = updated,
+                retryOnTransientError = true,
+                startRecordingAfterBind = false
+            )
+        }
     }
 
     private fun startRecordingPipeline() {
@@ -328,16 +450,29 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
 
         acquireWakeLock()
 
-        if (!isCameraInitialized) {
+        val boundCapture = activeVideoCapture
+        if (isCameraInitialized && boundCapture != null && !_isRecording.value) {
+            startDeviceAudioIfConfigured(currentSettings)
+            segmentManager.start(
+                videoCapture = boundCapture,
+                segmentDurationMs = currentSettings.segmentInterval.durationMs,
+                audioSource = currentSettings.audioSource
+            )
+        } else if (!isCameraInitialized) {
             _isRecording.value = false
             _uiState.value = RecordingUiState.Initializing
-            initializeCameraAndStart(currentSettings, retryOnTransientError = true)
+            initializeCameraAndStart(
+                settings = currentSettings,
+                retryOnTransientError = true,
+                startRecordingAfterBind = true
+            )
         }
     }
 
     private fun initializeCameraAndStart(
         settings: RecordingSettings,
-        retryOnTransientError: Boolean
+        retryOnTransientError: Boolean,
+        startRecordingAfterBind: Boolean = true
     ) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
@@ -408,20 +543,29 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
                 )
 
                 isCameraInitialized = true
+                activeVideoCapture = bindResult.videoCapture
                 observePrimaryCameraZoom()
-                startDeviceAudioIfConfigured(settings)
-                segmentManager.start(
-                    videoCapture = bindResult.videoCapture,
-                    segmentDurationMs = settings.segmentInterval.durationMs,
-                    audioSource = settings.audioSource
-                )
+                if (startRecordingAfterBind) {
+                    startDeviceAudioIfConfigured(settings)
+                    segmentManager.start(
+                        videoCapture = bindResult.videoCapture,
+                        segmentDurationMs = settings.segmentInterval.durationMs,
+                        audioSource = settings.audioSource
+                    )
+                } else {
+                    _uiState.value = RecordingUiState.Stopped
+                }
             } catch (exc: Exception) {
                 if (retryOnTransientError && !userExplicitlyStopped) {
                     Log.w(TAG, "Transient camera bind error; retrying shortly...", exc)
                     lifecycleScope.launch {
                         delay(350L)
-                        if (!userExplicitlyStopped && !isCameraInitialized) {
-                            initializeCameraAndStart(settings, retryOnTransientError = false)
+                        if (!isCameraInitialized) {
+                            initializeCameraAndStart(
+                                settings = settings,
+                                retryOnTransientError = false,
+                                startRecordingAfterBind = startRecordingAfterBind
+                            )
                         }
                     }
                 } else {
@@ -483,12 +627,107 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
             .setTargetFrameRate(resolvedFpsRange)
             .build()
 
-        primaryCamera = provider.bindToLifecycle(
-            this,
-            selector,
-            preview,
-            videoCapture
-        )
+        val needFaceAnalysis = settings.faceDetectionEnabled ||
+            (settings.faceMatchEnabled && ReferenceFaceStorage.hasReferenceFace(this))
+        val imageAnalysis = if (settings.expressionFaceModeEnabled) {
+            buildExpressionOrFallbackImageAnalysis(
+                isFrontCamera = cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                settings = settings,
+                notices = notices
+            )
+        } else if (needFaceAnalysis || settings.bodyDetectionEnabled) {
+            buildVisionImageAnalysis(
+                isFrontCamera = cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                enableFace = needFaceAnalysis,
+                enablePose = settings.bodyDetectionEnabled,
+                enableFaceMatch = settings.faceMatchEnabled,
+                matchThreshold = settings.faceMatchThreshold
+            )
+        } else {
+            releaseVisionDetection()
+            null
+        }
+
+        val requestedFilter = CameraFilter.fromId(settings.selectedFilter)
+        val refBitmapForGl = if (
+            settings.faceMatchEnabled &&
+            settings.faceMatchOverlayEnabled &&
+            ReferenceFaceStorage.hasReferenceFace(this)
+        ) {
+            ReferenceFaceStorage.loadReferenceBitmap(applicationContext)
+        } else {
+            null
+        }
+        val needFaceOverlayGl = refBitmapForGl != null
+        val needGlEffect = requestedFilter != CameraFilter.NONE || needFaceOverlayGl
+        releaseFilterProcessor()
+
+        if (needGlEffect) {
+            try {
+                val processor = GlColorFilterProcessor(requestedFilter) { _ ->
+                    lifecycleScope.launch {
+                        if (!_filterState.value.isPreviewOnlyFallback) {
+                            fallbackToNoEffectFromGlError(
+                                provider = provider,
+                                selector = selector,
+                                preview = preview,
+                                videoCapture = videoCapture,
+                                imageAnalysis = imageAnalysis,
+                                requestedFilter = requestedFilter,
+                                wasFaceOverlay = needFaceOverlayGl
+                            )
+                        }
+                    }
+                }
+                if (needFaceOverlayGl && refBitmapForGl != null) {
+                    processor.configureFaceOverlay(
+                        bitmap = refBitmapForGl,
+                        enabled = true,
+                        alwaysOverlayOnAnyFace = settings.alwaysOverlayOnAnyFace
+                    )
+                }
+                activeFilterProcessor = processor
+                val effect = processor.createCameraEffect(
+                    CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE
+                )
+                val group = UseCaseGroup.Builder()
+                    .addUseCase(preview)
+                    .addUseCase(videoCapture)
+                    .apply { imageAnalysis?.let { addUseCase(it) } }
+                    .addEffect(effect)
+                    .build()
+
+                primaryCamera = provider.bindToLifecycle(this, selector, group)
+                _filterState.value = FilterUiState(
+                    filter = requestedFilter,
+                    isPreviewOnlyFallback = false,
+                    isGlOverlayActive = needFaceOverlayGl
+                )
+            } catch (exc: Exception) {
+                Log.w(TAG, "CameraEffect binding failed; falling back to preview-only", exc)
+                releaseFilterProcessor()
+                provider.unbindAll()
+                primaryCamera = bindSingleUseCasesWithoutEffect(
+                    provider, selector, preview, videoCapture, imageAnalysis, notices
+                )
+                _filterState.value = FilterUiState(
+                    filter = requestedFilter,
+                    isPreviewOnlyFallback = true,
+                    isGlOverlayActive = false
+                )
+                notices.add(
+                    getString(
+                        if (needFaceOverlayGl) R.string.notice_face_overlay_preview_only
+                        else R.string.notice_filter_preview_only
+                    )
+                )
+            }
+        } else {
+            primaryCamera = bindSingleUseCasesWithoutEffect(
+                provider, selector, preview, videoCapture, imageAnalysis, notices
+            )
+            _filterState.value = FilterUiState(CameraFilter.NONE, isPreviewOnlyFallback = false, isGlOverlayActive = false)
+        }
         applyTorchSetting(settings, cameraInfo.lensFacing)
 
         val cameraLabel = if (cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT) {
@@ -528,6 +767,17 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         val pairInfos = listOf(backInfo, frontInfo)
 
         val notices = mutableListOf<String>()
+        if (settings.faceDetectionEnabled || settings.bodyDetectionEnabled) {
+            releaseVisionDetection()
+            notices.add(getString(R.string.notice_face_detection_dual_skipped))
+        }
+        val requestedFilter = CameraFilter.fromId(settings.selectedFilter)
+        if (requestedFilter != CameraFilter.NONE) {
+            _filterState.value = FilterUiState(requestedFilter, isPreviewOnlyFallback = true)
+            notices.add(getString(R.string.notice_filter_preview_only))
+        } else {
+            _filterState.value = FilterUiState(CameraFilter.NONE, isPreviewOnlyFallback = false)
+        }
 
         val (resolvedQuality, qualityNotice) = resolveSupportedQuality(
             cameraInfos = pairInfos,
@@ -811,6 +1061,201 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         }
     }
 
+    private fun bindSingleUseCasesWithoutEffect(
+        provider: ProcessCameraProvider,
+        selector: CameraSelector,
+        preview: Preview,
+        videoCapture: VideoCapture<Recorder>,
+        imageAnalysis: ImageAnalysis?,
+        notices: MutableList<String>
+    ): Camera {
+        return if (imageAnalysis != null) {
+            try {
+                provider.bindToLifecycle(this, selector, preview, videoCapture, imageAnalysis)
+            } catch (exc: Exception) {
+                Log.w(TAG, "3-UseCase bind with ImageAnalysis failed; falling back to Preview + VideoCapture", exc)
+                releaseVisionDetection()
+                notices.add(getString(R.string.notice_vision_3usecase_fallback))
+                provider.unbindAll()
+                provider.bindToLifecycle(this, selector, preview, videoCapture)
+            }
+        } else {
+            provider.bindToLifecycle(this, selector, preview, videoCapture)
+        }
+    }
+
+    private fun fallbackToNoEffectFromGlError(
+        provider: ProcessCameraProvider,
+        selector: CameraSelector,
+        preview: Preview,
+        videoCapture: VideoCapture<Recorder>,
+        imageAnalysis: ImageAnalysis?,
+        requestedFilter: CameraFilter,
+        wasFaceOverlay: Boolean
+    ) {
+        try {
+            releaseFilterProcessor()
+            provider.unbindAll()
+            val fallbackNotices = mutableListOf<String>()
+            primaryCamera = bindSingleUseCasesWithoutEffect(
+                provider, selector, preview, videoCapture, imageAnalysis, fallbackNotices
+            )
+            preview.surfaceProvider = primarySurfaceProvider
+            _filterState.value = FilterUiState(
+                filter = requestedFilter,
+                isPreviewOnlyFallback = true,
+                isGlOverlayActive = false
+            )
+            val fallbackMsg = if (wasFaceOverlay) {
+                getString(R.string.notice_face_overlay_preview_only)
+            } else {
+                getString(R.string.notice_filter_preview_only)
+            }
+            appendStatusNotice(fallbackMsg)
+        } catch (exc: Exception) {
+            Log.e(TAG, "Failed GL error recovery fallback", exc)
+        }
+    }
+
+    private fun releaseFilterProcessor() {
+        activeFilterProcessor?.release()
+        activeFilterProcessor = null
+    }
+
+    private fun buildExpressionOrFallbackImageAnalysis(
+        isFrontCamera: Boolean,
+        settings: RecordingSettings,
+        notices: MutableList<String>
+    ): ImageAnalysis {
+        releaseVisionDetection()
+        _faceCount.value = 0
+
+        val mpProcessor = MediaPipeFaceLandmarkerProcessor.createOrNull(
+            context = applicationContext,
+            isFrontCamera = isFrontCamera,
+            maxFaces = 1,
+            onResult = { exprResult ->
+                _expressionResult.value = exprResult
+                _faceCount.value = exprResult.landmarks.size
+
+                // Forward MediaPipe face bounds to GL VideoCapture overlay when active
+                val glFaces = exprResult.landmarks.map { pts ->
+                    var minX = 1f
+                    var minY = 1f
+                    var maxX = 0f
+                    var maxY = 0f
+                    for (p in pts) {
+                        if (p.x < minX) minX = p.x
+                        if (p.y < minY) minY = p.y
+                        if (p.x > maxX) maxX = p.x
+                        if (p.y > maxY) maxY = p.y
+                    }
+                    DetectedFace(
+                        trackingId = null,
+                        boundingBox = android.graphics.RectF(minX, minY, maxX, maxY),
+                        landmarks = emptyList(),
+                        headEulerAngleZ = exprResult.metrics?.rollDeg ?: 0f,
+                        isMatched = settings.alwaysOverlayOnAnyFace,
+                        matchConfidence = if (settings.alwaysOverlayOnAnyFace) 1f else 0f
+                    )
+                }
+                activeFilterProcessor?.updateDetectedFaces(glFaces)
+            },
+            onRuntimeError = { err ->
+                Log.w(TAG, "MediaPipe runtime error; expression result cleared", err)
+            }
+        )
+
+        if (mpProcessor != null) {
+            val executor = Executors.newSingleThreadExecutor()
+            visionAnalysisExecutor = executor
+            activeMediaPipeProcessor = mpProcessor.apply { setPaused(isVisionPaused) }
+            return ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .apply {
+                    setAnalyzer(executor, mpProcessor)
+                }
+        }
+
+        // Model missing or failed to init -> fall back cleanly to ML Kit VisionAnalyzer
+        notices.add(getString(R.string.notice_mediapipe_model_missing))
+        return buildVisionImageAnalysis(
+            isFrontCamera = isFrontCamera,
+            enableFace = true,
+            enablePose = settings.bodyDetectionEnabled,
+            enableFaceMatch = settings.faceMatchEnabled,
+            matchThreshold = settings.faceMatchThreshold
+        )
+    }
+
+    private fun buildVisionImageAnalysis(
+        isFrontCamera: Boolean,
+        enableFace: Boolean,
+        enablePose: Boolean,
+        enableFaceMatch: Boolean,
+        matchThreshold: Float
+    ): ImageAnalysis {
+        releaseVisionDetection()
+        if (enableFace) _faceCount.value = 0
+        if (enablePose) _bodyDetected.value = false
+
+        val refEmbedding = if (enableFaceMatch) {
+            ReferenceFaceStorage.loadReferenceEmbedding(applicationContext)
+        } else {
+            null
+        }
+        val extractor = if (refEmbedding != null) {
+            FaceEmbeddingExtractor(applicationContext).also { activeEmbeddingExtractor = it }
+        } else {
+            null
+        }
+
+        val executor = Executors.newSingleThreadExecutor()
+        visionAnalysisExecutor = executor
+        val analyzer = VisionAnalyzer(
+            isFrontCamera = isFrontCamera,
+            enableFace = enableFace,
+            enablePose = enablePose,
+            embeddingExtractor = extractor,
+            referenceEmbedding = refEmbedding,
+            matchThreshold = matchThreshold,
+            onFacesDetected = { result ->
+                activeFilterProcessor?.updateDetectedFaces(result.faces)
+                _faceDetections.value = result
+                _faceCount.value = result.faces.size
+            },
+            onPoseDetected = { result ->
+                _poseDetections.value = result
+                _bodyDetected.value = result.hasPerson
+            }
+        )
+        activeVisionAnalyzer = analyzer.apply { setPaused(isVisionPaused) }
+
+        return ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+            .apply {
+                setAnalyzer(executor, analyzer)
+            }
+    }
+
+    private fun releaseVisionDetection() {
+        activeVisionAnalyzer?.close()
+        activeVisionAnalyzer = null
+        activeMediaPipeProcessor?.close()
+        activeMediaPipeProcessor = null
+        activeEmbeddingExtractor?.close()
+        activeEmbeddingExtractor = null
+        visionAnalysisExecutor?.shutdownNow()
+        visionAnalysisExecutor = null
+        _faceDetections.value = null
+        _faceCount.value = null
+        _poseDetections.value = null
+        _bodyDetected.value = null
+        _expressionResult.value = null
+    }
+
     private fun observePrimaryCameraZoom() {
         val cam = primaryCamera ?: return
         cam.cameraInfo.zoomState.observe(this) { state ->
@@ -948,6 +1393,8 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
         _isRecording.value = false
         noticeDismissJob?.cancel()
         noticeDismissJob = null
+        releaseVisionDetection()
+        releaseFilterProcessor()
         releaseWakeLock()
         disableTorchSafely()
         cameraProvider?.unbindAll()
@@ -1164,6 +1611,8 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     override fun onDestroy() {
         stopAlarmPlayer()
         deviceAudioCaptureManager.stopCapture()
+        releaseVisionDetection()
+        releaseFilterProcessor()
         segmentManager.stop()
         releaseWakeLock()
         disableTorchSafely()
@@ -1174,7 +1623,7 @@ class RecordingService : LifecycleService(), VideoSegmentManager.Listener {
     companion object {
         private const val TAG = "RecordingService"
         private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
-        private const val NOTICE_AUTO_DISMISS_MS = 4500L
+        private const val NOTICE_AUTO_DISMISS_MS = 4000L
 
         const val NOTIFICATION_CHANNEL_ID = "continuous_recording_channel"
         const val ALARM_CHANNEL_ID = "low_storage_alarm_channel"

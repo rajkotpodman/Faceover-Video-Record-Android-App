@@ -8,13 +8,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -30,13 +34,18 @@ import com.example.continuousrecorder.service.RecordingService
 import com.example.continuousrecorder.service.RecordingService.RecordingUiState
 import com.example.continuousrecorder.service.RecordingService.ZoomUiState
 import com.example.continuousrecorder.settings.AudioSourceOption
+import com.example.continuousrecorder.settings.CameraFilter
 import com.example.continuousrecorder.settings.CameraMode
 import com.example.continuousrecorder.settings.SettingsRepository
 import com.example.continuousrecorder.util.PermissionHelper
+import com.example.continuousrecorder.vision.GlColorFilterProcessor
+import com.example.continuousrecorder.vision.ReferenceFaceStorage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Main camera screen hosting [androidx.camera.view.PreviewView] with two-finger pinch-to-zoom,
@@ -51,7 +60,11 @@ class MainActivity : AppCompatActivity() {
     private var recordingService: RecordingService? = null
     private var isBound = false
     private var uiStateJob: Job? = null
+    private var hudAutoHideJob: Job? = null
+    private var isHudVisible = true
+    private var isAlarmActive = false
     private var latestZoomState = ZoomUiState()
+    private var latestFilterUiState = RecordingService.FilterUiState()
     private var latestIsRecording = false
     private var hasPromptedMediaProjection = false
     private var isNavigatingToChildScreen = false
@@ -66,6 +79,8 @@ class MainActivity : AppCompatActivity() {
             isBound = true
 
             boundService.attachPreviewSurfaceProvider(binding.previewView.surfaceProvider)
+            boundService.setVisionAnalysisPaused(false)
+            refreshReferenceFaceOverlayUi()
             observeServiceState(boundService)
             maybePromptDeviceAudioProjection()
         }
@@ -98,14 +113,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pickReferencePhotoLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) {
+            refreshQuickChipsUi()
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            when (val res = ReferenceFaceStorage.enrollFromUri(this@MainActivity, uri)) {
+                is ReferenceFaceStorage.EnrollResult.Success -> {
+                    settingsRepository.update {
+                        it.copy(
+                            faceMatchEnabled = true,
+                            faceMatchOverlayEnabled = true
+                        )
+                    }
+                    refreshReferenceFaceOverlayUi()
+                    refreshQuickChipsUi()
+                    applySettingsToService()
+                }
+                is ReferenceFaceStorage.EnrollResult.Failure -> {
+                    refreshQuickChipsUi()
+                    Toast.makeText(this@MainActivity, res.reason, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        settingsRepository = SettingsRepository(this)
+        settingsRepository = SettingsRepository.getInstance(this)
         applySystemBarInsets()
+        binding.poseOverlayView.bringToFront()
+        binding.faceOverlayView.bringToFront()
+        binding.topStatusContainer.bringToFront()
+        binding.bottomDockContainer.bringToFront()
 
         scaleGestureDetector = ScaleGestureDetector(
             this,
@@ -178,6 +225,8 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         isNavigatingToChildScreen = false
         refreshQuickChipsUi()
+        refreshReferenceFaceOverlayUi()
+        showHudAndScheduleAutoHide()
         if (PermissionHelper.hasAllPermissions(this)) {
             if (!userStoppedRecording) {
                 startAndBindRecordingService()
@@ -185,8 +234,102 @@ class MainActivity : AppCompatActivity() {
                 bindToRecordingService()
             }
             recordingService?.attachPreviewSurfaceProvider(binding.previewView.surfaceProvider)
+            recordingService?.setVisionAnalysisPaused(false)
             maybePromptDeviceAudioProjection()
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!isHudVisible) {
+                    showHudAndScheduleAutoHide()
+                } else {
+                    resetHudAutoHideTimer()
+                }
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                if (isHudVisible) {
+                    resetHudAutoHideTimer()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun showHudAndScheduleAutoHide() {
+        binding.topStatusContainer.animate().cancel()
+        binding.bottomDockContainer.animate().cancel()
+
+        if (!isHudVisible) {
+            isHudVisible = true
+            binding.topStatusContainer.apply {
+                visibility = View.VISIBLE
+                animate().alpha(1f).setDuration(HUD_FADE_IN_MS).start()
+            }
+            binding.bottomDockContainer.apply {
+                visibility = View.VISIBLE
+                animate().alpha(1f).setDuration(HUD_FADE_IN_MS).start()
+            }
+        } else {
+            binding.topStatusContainer.visibility = View.VISIBLE
+            binding.topStatusContainer.alpha = 1f
+            binding.bottomDockContainer.visibility = View.VISIBLE
+            binding.bottomDockContainer.alpha = 1f
+        }
+        resetHudAutoHideTimer()
+    }
+
+    private fun resetHudAutoHideTimer() {
+        hudAutoHideJob?.cancel()
+        hudAutoHideJob = null
+
+        // Keep controls visible when permissions are missing or an alarm is active
+        if (!PermissionHelper.hasAllPermissions(this) || isAlarmActive) {
+            return
+        }
+
+        hudAutoHideJob = lifecycleScope.launch {
+            delay(HUD_AUTO_HIDE_TIMEOUT_MS)
+            hideHudSmoothly()
+        }
+    }
+
+    private fun hideHudSmoothly() {
+        if (!isHudVisible || isAlarmActive || !PermissionHelper.hasAllPermissions(this)) return
+        isHudVisible = false
+
+        binding.topStatusContainer.animate().cancel()
+        binding.bottomDockContainer.animate().cancel()
+
+        binding.topStatusContainer.animate()
+            .alpha(0f)
+            .setDuration(HUD_FADE_OUT_MS)
+            .withEndAction {
+                if (!isHudVisible) {
+                    binding.topStatusContainer.visibility = View.INVISIBLE
+                }
+            }
+            .start()
+
+        binding.bottomDockContainer.animate()
+            .alpha(0f)
+            .setDuration(HUD_FADE_OUT_MS)
+            .withEndAction {
+                if (!isHudVisible) {
+                    binding.bottomDockContainer.visibility = View.INVISIBLE
+                }
+            }
+            .start()
+    }
+
+    private fun cancelHudAutoHide() {
+        hudAutoHideJob?.cancel()
+        hudAutoHideJob = null
+        binding.topStatusContainer.animate().cancel()
+        binding.bottomDockContainer.animate().cancel()
     }
 
     private fun applySystemBarInsets() {
@@ -202,6 +345,34 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = baseBottomMargin + bars.bottom
             }
             insets
+        }
+    }
+
+    private fun refreshReferenceFaceOverlayUi(topMatchConfidence: Float = 0f) {
+        val settings = settingsRepository.current()
+        binding.faceOverlayView.setExpressionDebugMeshEnabled(settings.showExpressionDebugMesh)
+        val hasRef = ReferenceFaceStorage.hasReferenceFace(this)
+        if (settings.faceMatchEnabled && hasRef) {
+            val bitmap = ReferenceFaceStorage.loadReferenceBitmap(this)
+            binding.faceOverlayView.setReferenceFaceOverlay(
+                bitmap = bitmap,
+                enabled = settings.faceMatchOverlayEnabled,
+                alwaysOverlay = settings.alwaysOverlayOnAnyFace,
+                glHandlesPreview = latestFilterUiState.isGlOverlayActive
+            )
+            binding.refFaceStatusBadge.visibility = View.VISIBLE
+            binding.refFaceStatusBadge.text = if (topMatchConfidence > 0f) {
+                getString(R.string.ref_face_ready_score, (topMatchConfidence * 100f).roundToInt())
+            } else {
+                getString(R.string.ref_face_ready)
+            }
+        } else if (settings.faceMatchEnabled) {
+            binding.faceOverlayView.setReferenceFaceOverlay(null, false, false)
+            binding.refFaceStatusBadge.visibility = View.VISIBLE
+            binding.refFaceStatusBadge.setText(R.string.ref_face_missing)
+        } else {
+            binding.faceOverlayView.setReferenceFaceOverlay(null, false, false)
+            binding.refFaceStatusBadge.visibility = View.GONE
         }
     }
 
@@ -247,6 +418,58 @@ class MainActivity : AppCompatActivity() {
             }
             applySettingsToService()
         }
+
+        binding.quickChipFace.setOnClickListener {
+            val next = !settingsRepository.current().faceDetectionEnabled
+            settingsRepository.update { it.copy(faceDetectionEnabled = next) }
+            refreshQuickChipsUi()
+            applySettingsToService()
+        }
+
+        binding.quickChipBody.setOnClickListener {
+            val next = !settingsRepository.current().bodyDetectionEnabled
+            settingsRepository.update { it.copy(bodyDetectionEnabled = next) }
+            refreshQuickChipsUi()
+            applySettingsToService()
+        }
+
+        binding.quickChipFilter.setOnClickListener {
+            val opening = binding.filterStripScroll.visibility != View.VISIBLE
+            binding.filterStripScroll.visibility = if (opening) View.VISIBLE else View.GONE
+            refreshQuickChipsUi()
+        }
+
+        binding.quickChipPhotoMatch.setOnClickListener {
+            val current = settingsRepository.current()
+            if (!ReferenceFaceStorage.hasReferenceFace(this)) {
+                isNavigatingToChildScreen = true
+                pickReferencePhotoLauncher.launch("image/*")
+            } else {
+                val next = !current.faceMatchEnabled
+                settingsRepository.update { it.copy(faceMatchEnabled = next) }
+                refreshReferenceFaceOverlayUi()
+                refreshQuickChipsUi()
+                applySettingsToService()
+            }
+        }
+
+        val mainFilterMap = mapOf(
+            R.id.chipMainFilterNone to CameraFilter.NONE,
+            R.id.chipMainFilterGrayscale to CameraFilter.GRAYSCALE,
+            R.id.chipMainFilterSepia to CameraFilter.SEPIA,
+            R.id.chipMainFilterVivid to CameraFilter.HIGH_CONTRAST,
+            R.id.chipMainFilterNight to CameraFilter.NIGHT_BOOST,
+            R.id.chipMainFilterCool to CameraFilter.COOL_TONE
+        )
+        binding.chipGroupMainFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val filter = mainFilterMap[checkedId] ?: return@setOnCheckedStateChangeListener
+            if (settingsRepository.current().selectedFilter != filter.id) {
+                settingsRepository.update { it.copy(selectedFilter = filter.id) }
+                recordingService?.setLiveFilter(filter)
+                refreshQuickChipsUi()
+            }
+        }
     }
 
     private fun applySettingsToService() {
@@ -278,11 +501,62 @@ class MainActivity : AppCompatActivity() {
             AudioSourceOption.OFF -> getString(R.string.chip_audio_off)
             AudioSourceOption.DEVICE -> getString(R.string.chip_audio_device)
         }
+
+        val activeFilter = CameraFilter.fromId(settings.selectedFilter)
+        val filterChipId = when (activeFilter) {
+            CameraFilter.NONE -> R.id.chipMainFilterNone
+            CameraFilter.GRAYSCALE -> R.id.chipMainFilterGrayscale
+            CameraFilter.SEPIA -> R.id.chipMainFilterSepia
+            CameraFilter.HIGH_CONTRAST -> R.id.chipMainFilterVivid
+            CameraFilter.NIGHT_BOOST -> R.id.chipMainFilterNight
+            CameraFilter.COOL_TONE -> R.id.chipMainFilterCool
+        }
+        if (binding.chipGroupMainFilter.checkedChipId != filterChipId) {
+            binding.chipGroupMainFilter.check(filterChipId)
+        }
+
+        // Sync AI & Visual Quick-Action Pill Row
+        binding.quickChipFace.isChecked = settings.faceDetectionEnabled
+        if (!settings.faceDetectionEnabled) {
+            binding.quickChipFace.text = getString(R.string.quick_chip_face_off)
+        } else {
+            val count = recordingService?.faceCount?.value ?: 0
+            binding.quickChipFace.text = getString(R.string.quick_chip_face_on, count)
+        }
+
+        binding.quickChipBody.isChecked = settings.bodyDetectionEnabled
+        if (!settings.bodyDetectionEnabled) {
+            binding.quickChipBody.text = getString(R.string.quick_chip_body_off)
+        } else {
+            val active = recordingService?.bodyDetected?.value == true
+            binding.quickChipBody.text = getString(
+                if (active) R.string.quick_chip_body_active else R.string.quick_chip_body_on
+            )
+        }
+
+        val filterActive = activeFilter != CameraFilter.NONE
+        binding.quickChipFilter.isChecked =
+            filterActive || binding.filterStripScroll.visibility == View.VISIBLE
+        binding.quickChipFilter.text = if (filterActive) {
+            getString(R.string.quick_chip_filter_on, activeFilter.label)
+        } else {
+            getString(R.string.quick_chip_filter_off)
+        }
+
+        val matchActive = settings.faceMatchEnabled && ReferenceFaceStorage.hasReferenceFace(this)
+        binding.quickChipPhotoMatch.isChecked = matchActive
+        binding.quickChipPhotoMatch.text = getString(
+            if (matchActive) R.string.quick_chip_match_on else R.string.quick_chip_match_off
+        )
     }
 
     override fun onStop() {
+        cancelHudAutoHide()
         val keepRecording = settingsRepository.current().keepRecordingOnScreenLock
         recordingService?.attachPreviewSurfaceProvider(null)
+        recordingService?.setVisionAnalysisPaused(true)
+        binding.faceOverlayView.clear()
+        binding.poseOverlayView.clear()
 
         if (!keepRecording && !isChangingConfigurations && !isNavigatingToChildScreen) {
             userStoppedRecording = true
@@ -386,7 +660,87 @@ class MainActivity : AppCompatActivity() {
                         renderZoomBadge(zoom)
                     }
                 }
+                launch {
+                    service.faceCount.collect { count ->
+                        if (count != null) {
+                            binding.faceCountBadge.text = getString(R.string.face_count_format, count)
+                            binding.faceCountBadge.visibility = View.VISIBLE
+                        } else {
+                            binding.faceCountBadge.visibility = View.GONE
+                            binding.faceOverlayView.clear()
+                        }
+                        refreshQuickChipsUi()
+                    }
+                }
+                launch {
+                    service.faceDetections.collect { result ->
+                        if (result == null || result.faces.isEmpty()) {
+                            binding.faceOverlayView.clear()
+                            refreshReferenceFaceOverlayUi(0f)
+                        } else {
+                            binding.faceOverlayView.updateFaces(result)
+                            refreshReferenceFaceOverlayUi(result.topMatchConfidence)
+                        }
+                    }
+                }
+                launch {
+                    service.bodyDetected.collect { detected ->
+                        if (detected != null) {
+                            binding.bodyDetectedBadge.text = getString(
+                                if (detected) R.string.body_detected_yes else R.string.body_detected_none
+                            )
+                            binding.bodyDetectedBadge.visibility = View.VISIBLE
+                        } else {
+                            binding.bodyDetectedBadge.visibility = View.GONE
+                            binding.poseOverlayView.clear()
+                        }
+                        refreshQuickChipsUi()
+                    }
+                }
+                launch {
+                    service.poseDetections.collect { result ->
+                        if (result == null || !result.hasPerson) {
+                            binding.poseOverlayView.clear()
+                        } else {
+                            binding.poseOverlayView.updatePose(result)
+                        }
+                    }
+                }
+                launch {
+                    service.expressionResult.collect { expr ->
+                        binding.faceOverlayView.updateExpression(expr)
+                    }
+                }
+                launch {
+                    service.filterState.collect { filterUi ->
+                        latestFilterUiState = filterUi
+                        applyPreviewFilterFallback(filterUi)
+                        refreshReferenceFaceOverlayUi()
+                        refreshQuickChipsUi()
+                    }
+                }
+                launch {
+                    settingsRepository.settings.collect {
+                        refreshReferenceFaceOverlayUi()
+                        refreshQuickChipsUi()
+                    }
+                }
             }
+        }
+    }
+
+    private fun applyPreviewFilterFallback(filterUi: RecordingService.FilterUiState) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val effect = if (filterUi.isPreviewOnlyFallback && filterUi.filter != CameraFilter.NONE) {
+                RenderEffect.createColorFilterEffect(
+                    ColorMatrixColorFilter(
+                        GlColorFilterProcessor.buildAndroidColorMatrix(filterUi.filter)
+                    )
+                )
+            } else {
+                null
+            }
+            binding.previewView.setRenderEffect(effect)
         }
     }
 
@@ -418,6 +772,7 @@ class MainActivity : AppCompatActivity() {
         when (state) {
             RecordingUiState.Idle,
             RecordingUiState.Initializing -> {
+                isAlarmActive = false
                 stopLiveDotPulse()
                 binding.statusText.text = getString(R.string.status_initializing_camera)
                 binding.segmentTimerText.text = getString(R.string.segment_timer_default)
@@ -431,6 +786,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             is RecordingUiState.Recording -> {
+                isAlarmActive = false
                 startLiveDotPulse()
                 binding.statusText.text = getString(R.string.save_location_active, state.partNumber)
                 binding.statusText.setTextColor(getColor(R.color.text_secondary))
@@ -461,17 +817,21 @@ class MainActivity : AppCompatActivity() {
             }
 
             RecordingUiState.Stopped -> {
+                isAlarmActive = false
                 stopLiveDotPulse()
                 binding.statusText.text = getString(R.string.status_recording_stopped)
                 binding.segmentTimerText.text = getString(R.string.segment_timer_default)
                 binding.activeConfigText.visibility = View.GONE
                 binding.statusNoticeText.visibility = View.GONE
-                binding.zoomBadgeButton.visibility = View.GONE
                 updatePrimaryActionButtons(isRecordingActive = false, isInitializing = false)
                 binding.dismissAlarmButton.visibility = View.GONE
             }
 
             is RecordingUiState.Error -> {
+                isAlarmActive = state.isAlarmPlaying
+                if (state.isAlarmPlaying) {
+                    showHudAndScheduleAutoHide()
+                }
                 stopLiveDotPulse()
                 binding.statusText.text = getString(R.string.status_recording_error, state.message)
                 binding.statusText.setTextColor(
@@ -481,6 +841,10 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 binding.activeConfigText.visibility = View.GONE
+                binding.faceCountBadge.visibility = View.GONE
+                binding.bodyDetectedBadge.visibility = View.GONE
+                binding.faceOverlayView.clear()
+                binding.poseOverlayView.clear()
                 binding.statusNoticeText.visibility = View.GONE
                 binding.zoomBadgeButton.visibility = View.GONE
                 updatePrimaryActionButtons(isRecordingActive = false, isInitializing = false)
@@ -510,9 +874,21 @@ class MainActivity : AppCompatActivity() {
         binding.recBadgeText.visibility = View.GONE
     }
 
+    override fun onDestroy() {
+        cancelHudAutoHide()
+        stopLiveDotPulse()
+        super.onDestroy()
+    }
+
     private fun formatDuration(totalSeconds: Long): String {
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+
+    companion object {
+        private const val HUD_AUTO_HIDE_TIMEOUT_MS = 4500L
+        private const val HUD_FADE_IN_MS = 200L
+        private const val HUD_FADE_OUT_MS = 280L
     }
 }

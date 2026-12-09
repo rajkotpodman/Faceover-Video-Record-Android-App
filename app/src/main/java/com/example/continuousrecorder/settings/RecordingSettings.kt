@@ -68,6 +68,23 @@ enum class VideoCodecOption(val label: String) {
 }
 
 /**
+ * Real-time camera color filter presets.
+ */
+enum class CameraFilter(val id: String, val label: String) {
+    NONE("NONE", "Normal"),
+    GRAYSCALE("GRAYSCALE", "B&W"),
+    SEPIA("SEPIA", "Warm Vintage"),
+    HIGH_CONTRAST("HIGH_CONTRAST", "Vivid"),
+    NIGHT_BOOST("NIGHT_BOOST", "Night Boost"),
+    COOL_TONE("COOL_TONE", "Cool Tone");
+
+    companion object {
+        fun fromId(id: String?): CameraFilter =
+            entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
+/**
  * Complete persisted configuration for continuous video recording.
  */
 data class RecordingSettings(
@@ -79,5 +96,14 @@ data class RecordingSettings(
     val torchEnabled: Boolean = false,
     val codec: VideoCodecOption = VideoCodecOption.HEVC_PREFERRED,
     val keepRecordingOnScreenLock: Boolean = true,
-    val lowStorageAlarmEnabled: Boolean = true
+    val lowStorageAlarmEnabled: Boolean = true,
+    val faceDetectionEnabled: Boolean = false,
+    val bodyDetectionEnabled: Boolean = false,
+    val selectedFilter: String = CameraFilter.NONE.id,
+    val faceMatchEnabled: Boolean = false,
+    val faceMatchOverlayEnabled: Boolean = false,
+    val alwaysOverlayOnAnyFace: Boolean = false,
+    val faceMatchThreshold: Float = 0.50f,
+    val expressionFaceModeEnabled: Boolean = false,
+    val showExpressionDebugMesh: Boolean = false
 )

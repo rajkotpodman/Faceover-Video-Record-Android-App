@@ -3,7 +3,9 @@ package com.example.continuousrecorder.ui
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
@@ -14,16 +16,22 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.lifecycle.lifecycleScope
 import com.example.continuousrecorder.R
 import com.example.continuousrecorder.databinding.ActivitySettingsBinding
 import com.example.continuousrecorder.service.RecordingService
 import com.example.continuousrecorder.settings.AudioSourceOption
+import com.example.continuousrecorder.settings.CameraFilter
 import com.example.continuousrecorder.settings.CameraMode
 import com.example.continuousrecorder.settings.SegmentInterval
 import com.example.continuousrecorder.settings.SettingsRepository
 import com.example.continuousrecorder.settings.VideoCodecOption
 import com.example.continuousrecorder.settings.VideoFps
 import com.example.continuousrecorder.settings.VideoQuality
+import com.example.continuousrecorder.vision.FaceEmbeddingExtractor
+import com.example.continuousrecorder.vision.ReferenceFaceStorage
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Organized Settings screen with grouped cards, segmented chips, radio rows,
@@ -33,14 +41,44 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var settingsRepository: SettingsRepository
+    private var initialSettingsSnapshot: com.example.continuousrecorder.settings.RecordingSettings? = null
+    private var hasDispatchedApply = false
+
+    private val pickPhotoLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        binding.referenceFaceStatusText.setText(R.string.reference_face_enrolling)
+        lifecycleScope.launch {
+            when (val result = ReferenceFaceStorage.enrollFromUri(this@SettingsActivity, uri)) {
+                is ReferenceFaceStorage.EnrollResult.Success -> {
+                    refreshReferenceFaceUi()
+                    val modeLabel = if (result.usedTflite) "MobileFaceNet TFLite" else "On-Device Fallback"
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        "Reference face saved ($modeLabel)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                is ReferenceFaceStorage.EnrollResult.Failure -> {
+                    refreshReferenceFaceUi()
+                    Toast.makeText(this@SettingsActivity, result.reason, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        settingsRepository = SettingsRepository(this)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        settingsRepository = SettingsRepository.getInstance(this)
+        initialSettingsSnapshot = settingsRepository.current()
+        binding.toolbar.setNavigationOnClickListener {
+            dispatchApplyIfChanged()
+            finish()
+        }
 
         applySystemBarInsets()
         bindSettingsControls()
@@ -63,11 +101,26 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.applyAndCloseButton.setOnClickListener {
+            dispatchApplyIfChanged(force = true)
+            finish()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!isChangingConfigurations) {
+            dispatchApplyIfChanged()
+        }
+    }
+
+    private fun dispatchApplyIfChanged(force: Boolean = false) {
+        if (hasDispatchedApply) return
+        if (force || settingsRepository.current() != initialSettingsSnapshot) {
+            hasDispatchedApply = true
             val applyIntent = Intent(this, RecordingService::class.java).apply {
                 action = RecordingService.ACTION_APPLY_SETTINGS
             }
             startService(applyIntent)
-            finish()
         }
     }
 
@@ -119,6 +172,96 @@ class SettingsActivity : AppCompatActivity() {
             settingsRepository.update { it.copy(torchEnabled = isChecked) }
             refreshSectionPreviews()
         }
+
+        // Face Detection
+        binding.switchFaceDetection.isChecked = current.faceDetectionEnabled
+        binding.switchFaceDetection.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(faceDetectionEnabled = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        // MediaPipe 478-Landmark Expression Mode
+        binding.switchExpressionFaceMode.isChecked = current.expressionFaceModeEnabled
+        binding.switchExpressionFaceMode.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(expressionFaceModeEnabled = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        binding.switchExpressionDebugMesh.isChecked = current.showExpressionDebugMesh
+        binding.switchExpressionDebugMesh.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(showExpressionDebugMesh = isChecked) }
+        }
+
+        // Body / Pose Detection
+        binding.switchBodyDetection.isChecked = current.bodyDetectionEnabled
+        binding.switchBodyDetection.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(bodyDetectionEnabled = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        // Color Filter
+        val filterMap = mapOf(
+            R.id.chipSettingsFilterNone to CameraFilter.NONE,
+            R.id.chipSettingsFilterGrayscale to CameraFilter.GRAYSCALE,
+            R.id.chipSettingsFilterSepia to CameraFilter.SEPIA,
+            R.id.chipSettingsFilterVivid to CameraFilter.HIGH_CONTRAST,
+            R.id.chipSettingsFilterNight to CameraFilter.NIGHT_BOOST,
+            R.id.chipSettingsFilterCool to CameraFilter.COOL_TONE
+        )
+        val activeFilter = CameraFilter.fromId(current.selectedFilter)
+        binding.chipGroupSettingsFilter.check(
+            filterMap.entries.firstOrNull { it.value == activeFilter }?.key
+                ?: R.id.chipSettingsFilterNone
+        )
+        binding.chipGroupSettingsFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val filter = filterMap[checkedId] ?: return@setOnCheckedStateChangeListener
+            settingsRepository.update { it.copy(selectedFilter = filter.id) }
+            refreshSectionPreviews()
+        }
+
+        // Reference Photo Face Match
+        binding.switchFaceMatch.isChecked = current.faceMatchEnabled
+        binding.switchFaceMatch.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(faceMatchEnabled = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        binding.switchFaceMatchOverlay.isChecked = current.faceMatchOverlayEnabled
+        binding.switchFaceMatchOverlay.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(faceMatchOverlayEnabled = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        binding.switchAlwaysOverlayTest.isChecked = current.alwaysOverlayOnAnyFace
+        binding.switchAlwaysOverlayTest.setOnCheckedChangeListener { _, isChecked ->
+            settingsRepository.update { it.copy(alwaysOverlayOnAnyFace = isChecked) }
+            refreshSectionPreviews()
+        }
+
+        binding.sliderMatchThreshold.value = current.faceMatchThreshold.coerceIn(0.20f, 0.90f)
+        binding.matchThresholdLabel.text = getString(
+            R.string.match_threshold_format,
+            (current.faceMatchThreshold * 100f).roundToInt()
+        )
+        binding.sliderMatchThreshold.addOnChangeListener { _, value, _ ->
+            settingsRepository.update { it.copy(faceMatchThreshold = value) }
+            binding.matchThresholdLabel.text = getString(
+                R.string.match_threshold_format,
+                (value * 100f).roundToInt()
+            )
+        }
+
+        binding.pickReferencePhotoButton.setOnClickListener {
+            pickPhotoLauncher.launch("image/*")
+        }
+
+        binding.clearReferencePhotoButton.setOnClickListener {
+            ReferenceFaceStorage.clear(this)
+            refreshReferenceFaceUi()
+            Toast.makeText(this, R.string.reference_face_none, Toast.LENGTH_SHORT).show()
+        }
+        refreshReferenceFaceUi()
 
         // 2. Video Quality
         val qualityMap = mapOf(
@@ -221,6 +364,22 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshReferenceFaceUi() {
+        val thumb = ReferenceFaceStorage.loadReferenceBitmap(this)
+        if (thumb != null) {
+            binding.referenceFaceThumb.setImageBitmap(thumb)
+            val extractor = FaceEmbeddingExtractor(this)
+            val engine = if (extractor.isUsingTfliteModel) "TFLite" else "Fallback"
+            extractor.close()
+            binding.referenceFaceStatusText.text = getString(R.string.reference_face_ready, engine)
+            binding.clearReferencePhotoButton.visibility = View.VISIBLE
+        } else {
+            binding.referenceFaceThumb.setImageResource(android.R.drawable.ic_menu_myplaces)
+            binding.referenceFaceStatusText.setText(R.string.reference_face_none)
+            binding.clearReferencePhotoButton.visibility = View.GONE
+        }
+    }
+
     private fun updateTorchControlState() {
         val current = settingsRepository.current()
         val allowTorch = current.cameraMode != CameraMode.FRONT
@@ -235,7 +394,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshSectionPreviews() {
         val s = settingsRepository.current()
         val flashLabel = if (s.cameraMode != CameraMode.FRONT && s.torchEnabled) "Flash On" else "Flash Off"
-        binding.cameraSectionPreview.text = "Active: ${s.cameraMode.label} · $flashLabel"
+        val faceLabel = if (s.faceDetectionEnabled) "Face On" else "Face Off"
+        val bodyLabel = if (s.bodyDetectionEnabled) "Pose On" else "Pose Off"
+        val filterLabel = CameraFilter.fromId(s.selectedFilter).label
+        binding.cameraSectionPreview.text =
+            "Active: ${s.cameraMode.label} · $flashLabel · $faceLabel · $bodyLabel · $filterLabel"
 
         val codecLabel = if (s.codec == VideoCodecOption.HEVC_PREFERRED) "H.265 Preferred" else "H.264"
         binding.videoSectionPreview.text =

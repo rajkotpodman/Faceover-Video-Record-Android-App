@@ -8,11 +8,23 @@
     android:background="@color/surface_obsidian"
     tools:context=".ui.MainActivity">
 
-    <!-- 2. CENTER VIEWFINDER HERO (Full-Bleed Preview) -->
+    <!-- 2. CENTER VIEWFINDER HERO (Full-Bleed Preview + Face & Pose Overlays) -->
     <androidx.camera.view.PreviewView
         android:id="@+id/previewView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <com.example.continuousrecorder.vision.PoseOverlayView
+        android:id="@+id/poseOverlayView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="2dp" />
+
+    <com.example.continuousrecorder.vision.FaceOverlayView
+        android:id="@+id/faceOverlayView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="4dp" />
 
     <!-- 1. TOP STATUS BAR + FALLBACK BANNER -->
     <LinearLayout
@@ -23,6 +35,7 @@
         android:layout_marginHorizontal="@dimen/space_md"
         android:layout_marginTop="@dimen/space_md"
         android:animateLayoutChanges="true"
+        android:elevation="6dp"
         android:orientation="vertical">
 
         <LinearLayout
@@ -77,18 +90,63 @@
                         android:textSize="15sp" />
                 </LinearLayout>
 
-                <!-- Active Mode / Quality / FPS / Codec Pill -->
-                <TextView
-                    android:id="@+id/activeConfigText"
+                <!-- Active Mode / Quality / FPS / Codec Pill + Optional Face Count -->
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
-                    android:background="@drawable/bg_pill_overlay"
-                    android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_xs"
-                    android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
-                    android:textColor="@color/accent_sky"
-                    android:visibility="gone" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/activeConfigText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_overlay"
+                        android:paddingHorizontal="@dimen/space_md"
+                        android:paddingVertical="@dimen/space_xs"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_sky"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/faceCountBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_sm"
+                        android:background="@drawable/bg_pill_overlay"
+                        android:paddingHorizontal="@dimen/space_md"
+                        android:paddingVertical="@dimen/space_xs"
+                        android:textAppearance="@style/TextAppearance.Recorder.NumericTabular"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/bodyDetectedBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_sm"
+                        android:background="@drawable/bg_pill_overlay"
+                        android:paddingHorizontal="@dimen/space_md"
+                        android:paddingVertical="@dimen/space_xs"
+                        android:textAppearance="@style/TextAppearance.Recorder.LabelMedium"
+                        android:textColor="@color/accent_sky"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/refFaceStatusBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_sm"
+                        android:background="@drawable/bg_pill_overlay"
+                        android:paddingHorizontal="@dimen/space_md"
+                        android:paddingVertical="@dimen/space_xs"
+                        android:textAppearance="@style/TextAppearance.Recorder.NumericTabular"
+                        android:textColor="@color/accent_warning_amber"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
             </LinearLayout>
 
             <ImageButton
@@ -143,6 +201,7 @@
         android:layout_marginHorizontal="@dimen/space_md"
         android:layout_marginBottom="@dimen/space_lg"
         android:animateLayoutChanges="true"
+        android:elevation="6dp"
         android:gravity="center"
         android:orientation="vertical">
 
@@ -161,6 +220,119 @@
             android:textAppearance="@style/TextAppearance.Recorder.NumericTabular"
             android:textColor="@color/text_primary"
             android:visibility="gone" />
+
+        <!-- Horizontal Filter Selector Strip (toggled by Filters chip) -->
+        <HorizontalScrollView
+            android:id="@+id/filterStripScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_sm"
+            android:background="@drawable/bg_panel_elevated"
+            android:paddingHorizontal="@dimen/space_md"
+            android:paddingVertical="@dimen/space_sm"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupMainFilter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/space_sm"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterNone"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_none" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterGrayscale"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_grayscale" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterSepia"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_sepia" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterVivid"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_high_contrast" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterNight"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_night_boost" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMainFilterCool"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_cool_tone" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
+
+        <!-- AI & Visual Quick-Action Pill Row (Face, Body, Filter, Photo Match) -->
+        <HorizontalScrollView
+            android:id="@+id/aiQuickBarScroll"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="@dimen/space_sm"
+            android:background="@drawable/bg_pill_overlay"
+            android:paddingHorizontal="@dimen/space_md"
+            android:paddingVertical="@dimen/space_xs"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/space_sm"
+                app:singleLine="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/quickChipFace"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quick_chip_face_off" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/quickChipBody"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quick_chip_body_off" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/quickChipFilter"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quick_chip_filter_off" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/quickChipPhotoMatch"
+                    style="@style/Widget.Recorder.ChoiceChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quick_chip_match_off" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
 
         <!-- Dark Elevated Control Dock -->
         <LinearLayout

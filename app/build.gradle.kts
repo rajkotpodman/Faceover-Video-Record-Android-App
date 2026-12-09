@@ -62,6 +62,16 @@ dependencies {
     // Kotlin Coroutines (5-minute segment rotation timer & async storage I/O)
     implementation(libs.kotlinx.coroutines.android)
 
+    // ML Kit Face & Pose Detection (optional real-time ImageAnalysis)
+    implementation(libs.mlkit.face.detection)
+    implementation(libs.mlkit.pose.detection)
+
+    // TensorFlow Lite (optional on-device MobileFaceNet face embeddings)
+    implementation(libs.tensorflow.lite)
+
+    // MediaPipe Tasks Vision (optional 478-landmark Face Landmarker + Blendshapes)
+    implementation(libs.mediapipe.tasks.vision)
+
     // Testing
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

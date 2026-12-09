@@ -1,56 +1,42 @@
 # Google Play Store Publishing Guide
 
-Follow this checklist to prepare and publish **Continuous Video Recorder** on the Google Play Store.
+Follow these steps if you plan to publish **Faceover Video Record Android App** to Google Play.
 
 ---
 
-## 1. Update Package & App Identity
-Google Play does **not** allow `com.example.*` package IDs.
-1. Open `app/build.gradle.kts` and change `applicationId`:
-   ```kotlin
-   applicationId = "com.yourcompany.continuousrecorder"
+## 1. Package Name & App Identity
+1. Change `applicationId` in `app/build.gradle.kts` from `com.example.continuousrecorder` to your own unique reverse-domain package name (e.g., `com.yourname.faceoverrecorder`).
+2. Update `namespace` and package declarations if you rename packages.
+3. Replace the default launcher icons (`mipmap-*`) with your custom app icon.
+
+---
+
+## 2. Generate a Release Keystore & Sign the App Bundle (`.aab`)
+Google Play requires `.aab` (Android App Bundle) signed with your own upload keystore:
+
+1. Generate a keystore:
+   ```bash
+   keytool -genkey -v -keystore release-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
    ```
-2. Update `versionCode` (integer, increment on every upload) and `versionName` (e.g., `"2.0.0"`).
-3. Enable code shrinking for release builds in `app/build.gradle.kts`:
-   ```kotlin
-   release {
-       isMinifyEnabled = true
-       isShrinkResources = true
-       proguardFiles(
-           getDefaultProguardFile("proguard-android-optimize.txt"),
-           "proguard-rules.pro"
-       )
-   }
+2. Add `signingConfigs` in `app/build.gradle.kts` (store passwords in `local.properties` or environment variables—never commit `.jks` or secrets to Git).
+3. Build the signed App Bundle:
+   ```bash
+   ./gradlew :app:bundleRelease
    ```
+   Output: `app/build/outputs/bundle/release/app-release.aab`.
 
 ---
 
-## 2. Generate an Upload Keystore & Signed `.aab`
-Google Play requires a signed **Android App Bundle (`.aab`)**, not an unsigned or debug `.apk`.
+## 3. Foreground Service & Permissions Declarations (Play Console)
+Google Play strictly reviews apps that use `CAMERA`, `RECORD_AUDIO`, and `FOREGROUND_SERVICE_CAMERA` / `FOREGROUND_SERVICE_MEDIA_PROJECTION`:
 
-1. In **Android Studio**, select **Build > Generate Signed Bundle / APK**.
-2. Choose **Android App Bundle** and click **Next**.
-3. Create a `.jks` keystore file and store it and its passwords safely—you cannot update your app on Play Store without it.
-4. Build the **release** bundle (`./gradlew bundleRelease`), which outputs:
-   `app/build/outputs/bundle/release/app-release.aab`
-
----
-
-## 3. Google Play Policy & Permissions Checklist
-Because this app records video in the background, pay close attention to Google Play policies:
-- **Branding & Title:** Do **not** use words like *"spy"*, *"hidden"*, or *"secret"* in the Play Store title, description, or screenshots. Google Play strictly prohibits covert surveillance apps. Use clear framing such as **"Off-Lock-Screen Continuous Recorder"** or **"Dashcam Loop Recorder"**.
-- **Visible Ongoing Notification:** Keep the persistent foreground notification visible whenever recording is active (already implemented in `RecordingService.kt`).
-- **Foreground Service Declarations:** In **Play Console > App content > Foreground service permissions**, declare:
-  - `FOREGROUND_SERVICE_CAMERA` (attach a short demo video showing recording start, ongoing notification, and Stop action).
-  - `FOREGROUND_SERVICE_MEDIA_PROJECTION` (if keeping the **Device Sound** `AudioPlaybackCapture` option, or remove it if you only ship Mic/Off).
-- **Android 14+ Background Mic Note:** If you want microphone audio captured while the screen is locked on Android 14+, also declare `FOREGROUND_SERVICE_MICROPHONE` and `foregroundServiceType="camera|microphone|mediaProjection"` in `AndroidManifest.xml` and Play Console.
-- **Privacy Policy:** Host `PRIVACY_POLICY.md` at a public URL and enter it in **Play Console > App content > Privacy policy**.
+- **Foreground Service Declaration**: In Play Console -> **App content -> Foreground service permissions**, explain clearly that the user initiates continuous video recording and the persistent notification visibly indicates active camera recording when the screen locks.
+- **Media Projection (if keeping `FOREGROUND_SERVICE_MEDIA_PROJECTION`)**: If you do not need internal Device Sound capture on Play Store, consider removing `FOREGROUND_SERVICE_MEDIA_PROJECTION` to simplify Play review; otherwise provide a short screen-recording demo video showing the user-initiated AudioPlaybackCapture prompt.
+- **Privacy Policy URL**: Host `PRIVACY_POLICY.md` on a public URL (e.g., GitHub Pages) and link it in Play Console.
+- **Data Safety Form**: Declare that no user data is collected or shared off-device.
 
 ---
 
-## 4. Play Console Submission Steps
-1. Register a **Google Play Developer** account ($25 one-time fee) and complete identity verification.
-2. Create a new app and prepare store assets (512×512 icon, 1024×500 feature graphic, phone screenshots, descriptions).
-3. Complete **App content** forms (Privacy Policy, No Ads, App Access, Content Rating, Data Safety, Foreground Service permissions).
-4. *(New personal developer accounts)* Run a **Closed Testing** track (12+ testers opted in for 14 continuous days) before **Production** unlocks.
-5. Upload `app-release.aab` and submit for review.
+## 4. Store Listing & Testing
+1. Prepare at least 2–4 phone screenshots (16:9 or 9:16), a 512x512 high-res icon, and a 1024x500 feature graphic.
+2. Upload `app-release.aab` to **Internal Testing** first, verify on a physical Android device, and then promote to **Production**.

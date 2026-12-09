@@ -1,58 +1,25 @@
-# Troubleshooting Guide — Off-Lock-Screen Continuous Video Recorder
+# Troubleshooting Guide
 
-If something isn't working as expected, find your issue below and follow the steps.
+## 1. Recording stops when the screen turns off
+- **Battery Optimization**: Some OEMs (Xiaomi MIUI/HyperOS, Samsung OneUI, Oppo/Realme, Vivo) aggressively kill background services. Go to **Android Settings -> Apps -> Continuous Video Recorder -> Battery** and set it to **Unrestricted**.
+- **Notification Permission**: Ensure **Notifications** permission is granted on Android 13+, otherwise the Foreground Service cannot display its ongoing status notification.
+- **Settings Check**: Confirm **Keep Recording on Screen Lock** is enabled in the app's Settings.
 
----
+## 2. "Dual camera not supported" notice appears
+- Concurrent front + back camera streaming requires hardware and HAL support (`availableConcurrentCameraInfos`). Many budget or mid-range devices only support one physical camera stream at a time. The app automatically falls back to single camera mode so recording continues uninterrupted.
 
-## 1. "App not installed" or Blocked During Installation
-- **Cause:** Android blocks installing `.apk` files from outside the Play Store by default.
-- **Fix:**
-  1. When prompted, tap **Settings** and enable **Allow from this source** for your browser or Files app.
-  2. If Google Play Protect shows a warning, tap **More details > Install anyway**.
-  3. Make sure your phone is running **Android 8.0 (API 26) or newer**.
-  4. If you previously installed a differently signed version, uninstall the old app first, then install the new APK.
+## 3. Expression / 478-Landmark Face Mode falls back to standard Face Detection
+- MediaPipe 478-point landmark mode requires the `face_landmarker.task` model file placed in `app/src/main/assets/face_landmarker.task` (or app-local model storage). If missing, the app safely falls back to ML Kit Face Detection without crashing.
 
----
+## 4. Reference Photo Faceover says "No face detected"
+- Choose a well-lit, front-facing photo where the entire face (eyes, nose, mouth) is clearly visible and not heavily cropped or rotated upside down.
+- If matching is too strict under dim lighting, lower the **Similarity Threshold** slider in Settings (e.g., `0.45`–`0.50`) or enable **Always Overlay on Any Detected Face (Test Match)** to verify alignment.
 
-## 2. App Opens and Says "Permissions Required"
-- **Fix:**
-  1. Tap **Grant Permissions** in the center of the screen and choose **While using the app** (Camera & Microphone) and **Allow** (Notifications).
-  2. If no popup appears, go to **Settings > Apps > Continuous Video Recorder > Permissions** and enable **Camera**, **Microphone**, and **Notifications**.
+## 5. Filter or Face Overlay does not appear in saved `.mp4` on a specific phone
+- Certain older GPUs or OEM camera HALs reject CameraX `CameraEffect` alongside `VideoCapture` + `ImageAnalysis`. When this occurs, the app automatically falls back to preview-only rendering so your `.mp4` file still saves cleanly without corruption.
 
----
+## 6. Device Sound (Playback Capture) has no audio
+- Android 10+ allows apps (like games or browsers) to block internal audio capture (`ALLOW_CAPTURE_BY_NONE`). Protected/DRM apps (Netflix, Spotify, etc.) also mute playback capture at the OS level. Switch Audio Source to **Mic Sound** if internal capture is blocked by the target app.
 
-## 3. Recording Stops After Locking the Screen
-- **Cause 1: "Keep Recording on Screen Lock" is turned OFF in Settings**
-  - **Fix:** Tap the **Settings** gear icon → under **Recording & Storage**, turn **Keep Recording on Screen Lock** **ON** → tap **Apply & Return**.
-- **Cause 2: Phone Battery Optimization**
-  - Brands like Samsung, Xiaomi/Redmi, Oppo, Vivo, and Realme aggressively stop background apps when the screen is off.
-  - **Fix:** Go to **Settings > Apps > Continuous Video Recorder > Battery** and set it to **Unrestricted** / **No restrictions**.
-- **Cause 3: Swiping the App Out of Recent Apps or Opening Another Camera App**
-  - **Fix:** Press **Home** or **Power** instead of swiping the app away, and avoid opening other camera apps while recording.
-
----
-
-## 4. Dual Camera / 60 fps / H.265 (HEVC) Shows a Fallback Banner
-- **Why:** Not all Android phones support hardware concurrent dual cameras (`FEATURE_CAMERA_CONCURRENT`), `60 fps` video, or `H.265 (HEVC)` in CameraX's SDR profile.
-- **What happens:** The app **never crashes**—it automatically falls back to a supported camera/resolution/FPS/H.264 codec, shows a temporary yellow notice banner (which auto-hides after ~4.5 seconds or when tapped), and displays the actual active configuration in the top pill (e.g., `Back · 1920x1080 · 30fps · H.264`).
-
----
-
-## 5. Device Sound (Internal Audio) Is Silent or Not Captured
-- **Cause:** Android's `AudioPlaybackCaptureConfiguration` requires:
-  1. **Android 10 (API 29) or newer**
-  2. Accepting the **"Start recording or casting"** (`MediaProjection`) popup when prompted
-  3. The playing app must allow playback capture (apps like Netflix, banking apps, or DRM players set `allowAudioPlaybackCapture="false"`, which produces silence).
-- **Fix:** If you declined the popup, switch Audio to **Off** and back to **Device** (or tap **Start Recording**) to re-prompt, or use **Mic Sound**.
-
----
-
-## 6. Loud Low-Storage Alarm Won't Stop
-- **Why:** When free storage drops below **50 MB**, recording stops safely to prevent file corruption and plays a continuous alarm (if enabled in Settings).
-- **Fix:** Tap **Stop Alarm** on the notification, on the main camera screen, or inside **Settings > Recording & Storage**, then delete old videos from **Recorded Files** to free space.
-
----
-
-## 7. Running on BlueStacks / Android Emulators
-- On **BlueStacks 5 (Android 9 / Pie64)**, the app installs, auto-starts `RecordingService` in the foreground, and keeps running when backgrounded.
-- However, BlueStacks' emulated camera (`INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY`) does not deliver hardware H.264 keyframes without a properly configured virtual webcam, so `.mp4` files may not finalize on BlueStacks. Always test final `.mp4` playback, pinch-to-zoom, and segment rotation on a **physical Android phone**.
+## 7. Build fails with Java version error
+- This project targets **Java 17** (`compileSdk 35`, Gradle 9.x / AGP `8.7.2`). Ensure `JAVA_HOME` points to JDK 17 or JDK 21 (such as Android Studio's bundled JBR) when building from the command line.

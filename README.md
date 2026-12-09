@@ -1,106 +1,70 @@
-# Off-Lock-Screen Continuous Video Recorder (Android / Kotlin / CameraX)
+# Faceover Video Record Android App
 
-An Android application built with **Kotlin**, **CameraX 1.5.0**, and a **Dark-First Material 3** design system for continuous video recording that:
-- **Auto-starts recording on app launch** once required permissions are granted
-- **Continues recording when the screen locks or turns off** via an Android Foreground `LifecycleService` (`WakeLock` + persistent notification)
-- **Splits and saves video segments automatically** (`1`, `5` [default], `10`, `15`, `30 min`, or `Unlimited`) to `Movies/ContinuousRecorder/`
-- **Supports Single & Concurrent Dual Camera modes** (`Back`, `Front`, `Dual: Front Small / Back Large`, `Dual: Back Small / Front Large`, `Dual: Half-Half`) using CameraX `ConcurrentCamera` + `CompositionSettings` with automatic hardware fallback
-- **Provides full recording controls & file management:** Resolution (`240p`–`1080p`), FPS (`24`/`30`/`60`), Codec (`H.265 HEVC` preferred / `H.264 AVC` fallback), Audio (`Off` / `Mic` / `Device Sound` via `AudioPlaybackCaptureConfiguration`), Back-Camera Torch, Two-Finger Pinch-to-Zoom, Low-Storage Loud Alarm (`50 MB` threshold), and a **Recorded Files** library (Play, Share, Delete)
+A modern **Android Kotlin + CameraX** continuous video recording application with **screen-lock continuity**, **automatic segment rotation**, **dual-camera support**, **real-time OpenGL color filters**, **ML Kit Face & Body Pose detection**, and **Reference Photo Faceover (Face Match & Feathered Face Overlay)** composited live and into recorded `.mp4` videos.
+
+---
+
+## Key Features
+
+- **Auto-Start Continuous Recording**: Automatically initializes CameraX and begins recording when required permissions are granted.
+- **Screen-Lock Continuity**: Runs inside an Android Foreground Service (`foregroundServiceType="camera"`) with a persistent notification so recording continues when the screen turns off or locks.
+- **Configurable Segment Rotation**: Splits and saves `.mp4` segments automatically every **1 min, 5 min (default), 10 min, 15 min, 30 min**, or **Unlimited** into `Movies/ContinuousRecorder/` via `MediaStore`.
+- **Single & Concurrent Dual Camera Modes**:
+  - Back Camera / Front Camera
+  - Dual: Front Small / Back Large, Back Small / Front Large, Dual: Half-Half (on supported hardware via CameraX `ConcurrentCamera`, with automatic graceful fallback).
+- **Video & Audio Controls**:
+  - Resolutions: `240p`, `360p`, `480p`, `720p`, `1080p`
+  - Frame rates: `24 fps`, `30 fps`, `60 fps`
+  - Codecs: `H.265 (HEVC)` preferred with safe fallback to `H.264 (AVC)`
+  - Audio: `Off`, `Mic Sound`, or `Device Sound (Playback Capture)` (Android 10+)
+  - Torch/Flash toggle (Back camera) & smooth two-finger pinch-to-zoom with 1.0x reset chip.
+- **Real-Time AI & Visual Tools**:
+  - **GL Color Filters**: `Normal`, `B&W (Grayscale)`, `Warm Vintage (Sepia)`, `Vivid (High Contrast)`, `Night Boost`, `Cool Tone` — rendered via OpenGL ES 2.0 `CameraEffect` (`GlColorFilterProcessor`) into both preview and recorded `.mp4`.
+  - **Face Detection**: Real-time ML Kit Face Detection with bounding boxes, landmarks, and live face count badge.
+  - **Body Pose Detection**: Real-time ML Kit Pose Detection skeleton overlay (`PoseOverlayView`).
+  - **Reference Photo Faceover (Face Match & Overlay)**: Pick a reference face photo from gallery, match live faces via on-device embeddings (TensorFlow Lite MobileFaceNet or lightweight fallback), and blend a soft-feathered, head-tilt-aligned face overlay onto both the live preview and recorded `.mp4` output.
+  - **478-Point Expression Face Mode (Optional)**: MediaPipe Tasks Vision (`face_landmarker.task`) support for 478-point 3D landmarks, blendshapes (`eyeBlinkLeft`, `eyeBlinkRight`, `jawOpen`, etc.), and 3D head pose (`yaw`, `pitch`, `roll`) with automatic fallback to ML Kit if the model file is not present.
+- **Auto-Hiding HUD**: Controls and status bars automatically fade out after inactivity to keep the viewfinder clean and re-appear immediately on tap.
+- **Low-Storage Protection**: Periodic free-space monitoring with an optional continuous loud alarm and quick Stop Alarm control.
+- **Recorded Files Manager**: Browse saved `.mp4` segments with total storage summary, play, share, and delete with confirmation.
 
 ---
 
 ## Documentation
 
-| Guide | Who It's For |
-|---|---|
-| [HOWTOUSE.md](HOWTOUSE.md) | **Everyone (non-technical step-by-step guide):** installing the APK, granting permissions, using quick toggles, Settings, pinch-to-zoom, screen-off recording, managing saved videos, and battery tips. |
-| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fixes for install blocks, permissions, OEM battery killing, dual-camera/codec fallbacks, Device Sound capture, low-storage alarm, and BlueStacks notes. |
-| [PRIVACY_POLICY.md](PRIVACY_POLICY.md) | Plain-language Privacy Policy (100% offline, no analytics, no internet permission). |
-| [PLAY_STORE_GUIDE.md](PLAY_STORE_GUIDE.md) | Developer checklist for changing `applicationId`, signing an `.aab`, Play Policy compliance, and publishing to Google Play. |
+- [How to Use Guide (Non-Technical User Manual)](HOWTOUSE.md)
+- [Technical Architecture](ARCHITECTURE.md)
+- [Troubleshooting Guide](TROUBLESHOOTING.md)
+- [Google Play Store Publishing Guide](PLAY_STORE_GUIDE.md)
+- [Privacy Policy](PRIVACY_POLICY.md)
 
 ---
 
-## Architecture
+## Tech Stack
 
-Single-module (`:app`) Android project using **Gradle Kotlin DSL**, **Version Catalog** (`gradle/libs.versions.toml`), `minSdk 26`, `targetSdk 35`, `compileSdk 35`.
-
-```text
-.
-├── .gitignore
-├── HOWTOUSE.md
-├── PLAY_STORE_GUIDE.md
-├── PRIVACY_POLICY.md
-├── README.md
-├── TROUBLESHOOTING.md
-├── build.gradle.kts
-├── gradle.properties
-├── gradlew / gradlew.bat
-├── settings.gradle.kts
-├── gradle/
-│   ├── libs.versions.toml
-│   └── wrapper/
-└── app/
-    ├── build.gradle.kts
-    ├── proguard-rules.pro
-    └── src/main/
-        ├── AndroidManifest.xml
-        ├── java/com/example/continuousrecorder/
-        │   ├── audio/
-        │   │   └── DeviceAudioCaptureManager.kt
-        │   ├── service/
-        │   │   └── RecordingService.kt
-        │   ├── settings/
-        │   │   ├── RecordingSettings.kt
-        │   │   └── SettingsRepository.kt
-        │   ├── storage/
-        │   │   ├── RecordedFilesRepository.kt
-        │   │   └── VideoSegmentManager.kt
-        │   ├── ui/
-        │   │   ├── MainActivity.kt
-        │   │   ├── RecordedFilesActivity.kt
-        │   │   ├── RecordedVideosAdapter.kt
-        │   │   └── SettingsActivity.kt
-        │   └── util/
-        │       └── PermissionHelper.kt
-        └── res/
-            ├── color/ (chip selectors)
-            ├── drawable/ (elevated panels, pills, live dot, launcher icon)
-            ├── layout/ (activity_main, activity_settings, activity_recorded_files, item_recorded_video)
-            ├── mipmap-anydpi-v26/
-            ├── values/ (colors, dimens, strings, styles, themes)
-            └── xml/file_paths.xml
-```
+- **Language**: Kotlin 2.0.21
+- **Android SDK**: `minSdk 26` (Android 8.0) / `targetSdk 35` / `compileSdk 35`
+- **Camera**: AndroidX CameraX `1.5.0` (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-video`, `camera-view`)
+- **UI**: Material 3 dark-first design, ViewBinding, Edge-to-Edge WindowInsets
+- **Async & Lifecycle**: Kotlin Coroutines `1.9.0`, `LifecycleService`
+- **Vision & AI**:
+  - ML Kit Face Detection `16.1.7`
+  - ML Kit Pose Detection `18.0.0-beta5`
+  - TensorFlow Lite `2.16.1`
+  - MediaPipe Tasks Vision `0.10.21`
 
 ---
 
-## Permissions
+## Build & Setup
 
-Declared in `app/src/main/AndroidManifest.xml`:
-
-| Permission | Purpose | Notes |
-|---|---|---|
-| `CAMERA` | Capture video frames via CameraX. | Runtime (API 23+). |
-| `RECORD_AUDIO` | Capture microphone audio alongside video. | Runtime (API 23+). |
-| `FOREGROUND_SERVICE` | Keep `RecordingService` alive in background / screen-off. | Normal permission. |
-| `FOREGROUND_SERVICE_CAMERA` | Required for camera usage in a foreground service. | Android 14+ (API 34+). |
-| `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required when `Device Sound` (`AudioPlaybackCapture`) is active. | Android 14+ (API 34+). |
-| `POST_NOTIFICATIONS` | Display ongoing recording & low-storage alarm notifications. | Runtime on Android 13+ (API 33+). |
-| `WAKE_LOCK` | Keep CPU awake during screen-off recording. | Normal permission. |
-| `READ_MEDIA_VIDEO` | Read shared video files in `RecordedFilesActivity` if needed. | Runtime on Android 13+ (API 33+). |
-| `WRITE_EXTERNAL_STORAGE` | Save videos to `Movies/ContinuousRecorder/` on legacy Android. | `maxSdkVersion="28"` (API 29+ uses `MediaStore`). |
-
----
-
-## Setup Instructions (Developers)
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/rajkotpodman/off-lock-screen-video-recording.git
-   cd off-lock-screen-video-recording
-   ```
-2. **Build Debug / Release APKs:**
+1. Clone this repository and open it in **Android Studio** (or use Gradle CLI with JDK 17/21).
+2. *(Optional)* For 478-point MediaPipe expression mode, place `face_landmarker.task` in `app/src/main/assets/face_landmarker.task`. Without it, the app automatically falls back to ML Kit Face Detection.
+3. Build the debug APK:
    ```bash
    ./gradlew :app:assembleDebug
+   ```
+4. Build the release APK:
+   ```bash
    ./gradlew :app:assembleRelease
    ```
-3. **Run on a physical Android device** (recommended for hardware camera, `ConcurrentCamera`, HEVC encoding, and screen-lock verification).
+   Output APKs are generated under `app/build/outputs/apk/`.
